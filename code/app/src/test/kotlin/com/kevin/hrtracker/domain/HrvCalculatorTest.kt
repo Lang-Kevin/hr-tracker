@@ -4,10 +4,16 @@ import com.kevin.hrtracker.data.entity.HrSample
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 class HrvCalculatorTest {
 
+    // id = 0 (Default): Reihenfolge entscheidet allein der Zeitstempel.
     private fun s(t: Long, rr: String?) = HrSample(sessionId = 1, timestampMs = t, bpm = 60, rrIntervalsMs = rr)
+
+    private fun sid(id: Long, t: Long, rr: String?) = HrSample(id = id, sessionId = 1, timestampMs = t, bpm = 60, rrIntervalsMs = rr)
 
     private fun seq(vararg rr: Int) = rr.mapIndexed { i, v -> s(i * 1000L, v.toString()) }
 
@@ -145,5 +151,99 @@ class HrvCalculatorTest {
     fun `null without rr data`() {
         assertNull(HrvCalculator.rmssd(listOf(s(0, null), s(1_000, null))))
         assertNull(HrvCalculator.rmssd(listOf(s(0, "1000"))))
+    }
+
+    @Test
+    fun `clock jump back keeps insert order and breaks the chain`() {
+        // Wanduhr springt 1000 → 500 zurück; Reihenfolge über id. Ohne Break wäre RMSSD 49 statt 20.
+        val samples = listOf(sid(1, 0, "1000"), sid(2, 1_000, "1020"), sid(3, 500, "1100"), sid(4, 1_500, "1120"))
+        assertEquals(20, HrvCalculator.rmssd(samples))
+    }
+
+    @Test
+    fun `lost notification breaks the chain`() {
+        // Sample bei 2000 ms fehlt: Δt 2000 ms, Beat danach 1040 ms. Diff 1000→1040 entfällt; ohne Break wäre RMSSD 33.
+        val samples = listOf(s(0, "1000"), s(1_000, "1000"), s(3_000, "1040"), s(4_000, "1000"))
+        assertEquals(28, HrvCalculator.rmssd(samples))
+    }
+
+    @Test
+    fun `normal jitter gap keeps the diff`() {
+        // Δt 1440 ms mit RR vorhanden: kein Break, alle drei Diffs zählen (sqrt(3200/3) ≈ 33)
+        val samples = listOf(s(0, "1000"), s(1_440, "1040"), s(2_880, "1000"), s(4_320, "1000"))
+        assertEquals(33, HrvCalculator.rmssd(samples))
+    }
+
+    @Test
+    fun `per beat strap at low hr keeps the diff`() {
+        // Δt 1700 ms, RR 1700 ms: Schwelle max(1600, 1700+400) → kein Break (RMSSD 33, nicht 28)
+        val samples = listOf(s(0, "1700"), s(1_700, "1700"), s(3_400, "1740"), s(5_100, "1700"))
+        assertEquals(33, HrvCalculator.rmssd(samples))
+    }
+
+    @Test
+    fun `ectopic short long pair is flagged and excluded`() {
+        // Stabil ±10 ms um 1000, dann Vorzeitschlag 780 + Ausgleichspause 1220 (beide unter 30 %-Regel)
+        val rr = (0 until 60).map { i -> when (i) { 30 -> 780; 31 -> 1220; else -> if (i % 2 == 0) 1010 else 990 } }
+        val flagged = BooleanArray(rr.size)
+        HrvCalculator.flagEctopics(rr, List(rr.size) { false }, flagged)
+        assertEquals(listOf(30, 31), flagged.indices.filter { flagged[it] })
+        assertEquals(20, HrvCalculator.rmssd(seq(*rr.toIntArray())))
+    }
+
+    @Test
+    fun `smooth high variability sinus is not flagged as ectopic`() {
+        // Sinus ±150 ms, Periode 5 Schläge: |Δ|max ≈ 176 ms, Schwelle ≥ 4 × Median(|Δ|) → nichts flaggen
+        val rr = (0 until 200).map { i -> (1000 + 150 * sin(2 * PI * i / 5)).roundToInt() }
+        val flagged = BooleanArray(rr.size)
+        HrvCalculator.flagEctopics(rr, List(rr.size) { false }, flagged)
+        assertEquals(emptyList<Int>(), flagged.indices.filter { flagged[it] })
+    }
+
+    @Test
+    fun `rr-less sample inside a lost-notification gap keeps the break`() {
+        // Δt 2000 → Break; Sample ohne RR dazwischen; Δt 1000 danach. Beat 1100 darf keine Differenz bilden.
+        // Ohne Break: Diffs 10 und 90 → RMSSD 64; mit Break: nur 10.
+        val samples = listOf(s(0, "1000"), s(1_000, "1010"), s(3_000, null), s(4_000, "1100"))
+        assertEquals(10, HrvCalculator.rmssd(samples))
+    }
+
+    @Test
+    fun `zero delta t duplicate breaks the chain`() {
+        // Doppelter Zeitstempel (Δt 0) bei steigender id: Beat 1100 hängt nicht an 1010.
+        // Ohne Break: Diffs 10, 90, 10 → RMSSD 53; mit Break: 10.
+        val samples = listOf(sid(1, 0, "1000"), sid(2, 1_000, "1010"), sid(3, 1_000, "1100"), sid(4, 2_000, "1110"))
+        assertEquals(10, HrvCalculator.rmssd(samples))
+    }
+
+    @Test
+    fun `flagEctopics with fewer than three beats flags nothing`() {
+        for (n in 0..2) {
+            val rr = listOf(1000, 1500, 1000).take(n)
+            val flagged = BooleanArray(n)
+            HrvCalculator.flagEctopics(rr, List(n) { false }, flagged)
+            assertEquals(emptyList<Int>(), flagged.indices.filter { flagged[it] })
+        }
+    }
+
+    @Test
+    fun `ectopic pattern adjacent to a break is not flagged`() {
+        // Break vor Schlag 31: Kandidat 30 (breakBefore[i+1]) und Kandidat 31 (breakBefore[i]) bleiben ungeflaggt.
+        val rr = (0 until 60).map { i -> when (i) { 30 -> 780; 31 -> 1220; else -> if (i % 2 == 0) 1010 else 990 } }
+        val flagged = BooleanArray(rr.size)
+        HrvCalculator.flagEctopics(rr, List(rr.size) { it == 31 }, flagged)
+        assertEquals(emptyList<Int>(), flagged.indices.filter { flagged[it] })
+    }
+
+    @Test
+    fun `ectopic floor is 50 ms on a quiet baseline`() {
+        fun flagsFor(spike: Int): List<Int> {
+            val rr = List(60) { i -> if (i == 30) spike else 1000 }
+            val flagged = BooleanArray(rr.size)
+            HrvCalculator.flagEctopics(rr, List(rr.size) { false }, flagged)
+            return flagged.indices.filter { flagged[it] }
+        }
+        assertEquals(emptyList<Int>(), flagsFor(1040))
+        assertEquals(listOf(30), flagsFor(1060))
     }
 }

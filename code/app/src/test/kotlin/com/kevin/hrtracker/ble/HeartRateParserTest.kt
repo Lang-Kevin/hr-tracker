@@ -44,6 +44,20 @@ class HeartRateParserTest {
     }
 
     @Test
+    fun parse_rr_rounds_half_up_not_truncate() {
+        // raw 1023→999.02, 1000→976.56 (trunc was 976), 512→500 exact, 64→62.5 (half-up 63, trunc was 62)
+        val data = byteArrayOf(
+            0x10, 150.toByte(),
+            0xFF.toByte(), 0x03, // 1023
+            0xE8.toByte(), 0x03, // 1000
+            0x00, 0x02,          // 512
+            0x40, 0x00,          // 64
+        )
+        val result = HeartRateParser.parse(data)
+        assertEquals(listOf(999, 977, 500, 63), result?.rrIntervalsMs)
+    }
+
+    @Test
     fun parse_empty_array_returns_null() {
         assertNull(HeartRateParser.parse(byteArrayOf()))
     }
