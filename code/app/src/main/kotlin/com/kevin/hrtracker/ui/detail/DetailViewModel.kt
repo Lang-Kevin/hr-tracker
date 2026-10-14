@@ -28,6 +28,7 @@ import com.kevin.hrtracker.domain.ZoneBounds
 import com.kevin.hrtracker.export.SessionExporter
 import com.kevin.shared.ui.chart.LineSeries
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -74,7 +75,7 @@ class DetailViewModel @Inject constructor(
             minBpm = list.minOf { it.bpm },
             sampleCount = list.size
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val zoneBounds: StateFlow<List<ZoneBounds>> = session.map { sess ->
         if (sess == null) emptyList()
@@ -83,7 +84,7 @@ class DetailViewModel @Inject constructor(
 
     val hrv: StateFlow<HrvResult?> = combine(session, samples) { sess, list ->
         if (sess == null) null else HrvCalculator.analyze(list, HrvQuality.discardMsFor(sess.isHrvMeasurement))
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Nur für HRV-Messungen; null = verlässlich oder keine HRV-Messung. */
     val hrvReason: StateFlow<HrvUnreliableReason?> = combine(session, hrv) { sess, r ->
@@ -93,7 +94,7 @@ class DetailViewModel @Inject constructor(
     /** Aktive Zeit ohne Pausen/Dropouts, null solange die Session läuft. */
     val activeSeconds: StateFlow<Long?> = combine(session, samples) { sess, list ->
         if (sess?.endedAt == null) null else SampleIntervals.activeMs(list) / 1000L
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Session-RPE-Last (RPE × aktive Minuten), null ohne Bewertung. */
     val srpeLoad: StateFlow<Int?> = combine(session, activeSeconds) { sess, active ->
@@ -104,7 +105,7 @@ class DetailViewModel @Inject constructor(
     val trimp: StateFlow<Int?> = combine(session, samples) { sess, list ->
         if (sess == null || sess.endedAt == null) null
         else TrimpCalculator.compute(list, sess.maxHrUsed, sess.restingHr)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Gewicht oder Geschlecht fehlen → Kalorien nicht berechenbar (Hinweis im Detail-Screen). */
     val bodyDataMissing: StateFlow<Boolean> = settingsRepository.userSettings
@@ -121,7 +122,7 @@ class DetailViewModel @Inject constructor(
             age = settings.age,
             sex = settings.sex
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val timeInZone: StateFlow<Map<Int, Long>> = combine(session, samples) { sess, list ->
         if (sess == null || list.isEmpty()) emptyMap()
@@ -129,7 +130,7 @@ class DetailViewModel @Inject constructor(
             val zones = HrZoneCalculator.resolveZones(sess.zoneSnapshotJson, sess.maxHrUsed, sess.restingHr)
             HrZoneCalculator.aggregateTimeInZone(list, zones)
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     val dominantZone: StateFlow<Int> = timeInZone.map { map ->
         map.maxByOrNull { it.value }?.key ?: 3
@@ -143,7 +144,7 @@ class DetailViewModel @Inject constructor(
     val recovery: StateFlow<HrrResult?> = combine(samples, session) { list, sess ->
         if (sess == null) null
         else HrRecovery.computeHrRecovery(list, sess.maxHrUsed)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val milestones: StateFlow<List<Milestone>> = db.milestoneDao().getBySession(sessionId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -159,7 +160,7 @@ class DetailViewModel @Inject constructor(
             val endFraction = ((range.last - startedAt).toFloat() / durationMs).coerceIn(0f, 1f)
             startFraction to endFraction
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Per-sample wall-clock fractions (0f..1f) relative to session duration. */
     val sampleFractions: StateFlow<List<Float>> = combine(session, samples) { sess, list ->
@@ -170,7 +171,7 @@ class DetailViewModel @Inject constructor(
         list.map { sample ->
             ((sample.timestampMs - startedAt).toFloat() / durationMs).coerceIn(0f, 1f)
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Wall-clock span in seconds that [sampleFractions]/[gapFractions] are relative to. */
     private val totalSecondsFlow: Flow<Float> = combine(session, samples) { sess, list ->
@@ -182,7 +183,7 @@ class DetailViewModel @Inject constructor(
     val chartSeries: StateFlow<LineSeries> =
         combine(bpmHistory, sampleFractions, gapFractions, totalSecondsFlow) { b, f, g, t ->
             detailChartSeries(b, f, g.map { it.first..it.second }, t)
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LineSeries(emptyList()))
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LineSeries(emptyList()))
 
     /** Milestones with atSeconds mapped from active time to wall-clock time. */
     val chartMilestones: StateFlow<List<Milestone>> = combine(session, samples, milestones) { sess, list, msList ->
@@ -195,7 +196,7 @@ class DetailViewModel @Inject constructor(
             val wallClockSeconds = ((wallClockMs - startedAt) / 1000.0).toLong()
             milestone.copy(atSeconds = wallClockSeconds)
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun updateLabel(label: String) {
         viewModelScope.launch { db.sessionDao().updateLabel(sessionId, label) }

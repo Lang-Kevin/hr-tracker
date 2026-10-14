@@ -21,7 +21,7 @@ data class SessionMetrics(
     val zoneSeconds: String? = null
 ) {
     companion object {
-        const val VERSION = 4
+        const val VERSION = 5
 
         fun compute(
             samples: List<HrSample>, maxHr: Int, restingHr: Int?, isHrvMeasurement: Boolean = false,
