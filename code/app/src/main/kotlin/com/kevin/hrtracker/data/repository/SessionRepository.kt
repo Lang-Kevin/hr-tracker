@@ -1,9 +1,11 @@
 package com.kevin.hrtracker.data.repository
 
 import android.util.Log
+import com.kevin.hrtracker.ble.BleConnectionEvent
 import com.kevin.hrtracker.ble.HrBleManager
 import com.kevin.hrtracker.ble.ParsedHr
 import com.kevin.hrtracker.data.db.HrDatabase
+import com.kevin.hrtracker.data.entity.ConnectionEvent
 import com.kevin.hrtracker.data.entity.HrSample
 import com.kevin.hrtracker.data.entity.Session
 import com.kevin.hrtracker.data.entity.isHrvMeasurement
@@ -14,6 +16,7 @@ import com.kevin.hrtracker.domain.SessionMetrics
 import com.kevin.hrtracker.domain.HrZoneCalculator
 import com.kevin.hrtracker.domain.ZoneBounds
 import com.kevin.hrtracker.domain.ZoneModel
+import com.kevin.shared.domain.SavedDevice
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.CancellationException
@@ -47,7 +50,8 @@ class SessionRepository @Inject constructor(
         private const val TAG = "SessionRepository"
 
         internal fun newSession(
-            label: String, startedAtMs: Long, maxHrUsed: Int, restingHr: Int?, zoneJson: String, posture: String?
+            label: String, startedAtMs: Long, maxHrUsed: Int, restingHr: Int?, zoneJson: String, posture: String?,
+            deviceName: String? = null, deviceAddress: String? = null
         ) = Session(
             label = label,
             startedAt = startedAtMs,
@@ -55,7 +59,20 @@ class SessionRepository @Inject constructor(
             maxHrUsed = maxHrUsed,
             restingHr = restingHr,
             zoneSnapshotJson = zoneJson,
-            posture = posture
+            posture = posture,
+            deviceName = deviceName,
+            deviceAddress = deviceAddress
+        )
+
+        /** Gespeicherter Name (ohne Adress-Platzhalter) vor BLE-Name; null ohne Adresse. */
+        internal fun deviceNameFor(address: String?, saved: List<SavedDevice>, bleName: String?): String? {
+            if (address == null) return null
+            return saved.firstOrNull { it.address == address }?.name?.takeIf { it.isNotBlank() && it != address }
+                ?: bleName?.takeIf { it.isNotBlank() }
+        }
+
+        internal fun connectionEventRow(sessionId: Long, e: BleConnectionEvent) = ConnectionEvent(
+            sessionId = sessionId, timestampMs = e.timestampMs, type = e.type.name, gattStatus = e.gattStatus
         )
     }
 
@@ -134,7 +151,8 @@ class SessionRepository @Inject constructor(
         zoneModel: ZoneModel = ZoneModel.HR_MAX,
         hrSamples: Flow<ParsedHr> = bleManager.hrSamples,
         customZones: List<ZoneBounds>? = null,
-        posture: String? = null
+        posture: String? = null,
+        connectionEvents: Flow<BleConnectionEvent> = bleManager.connectionEvents
     ): Long {
         return mutex.withLock {
             _activeSessionId.value?.let { return@withLock it }
@@ -142,8 +160,13 @@ class SessionRepository @Inject constructor(
             val zones = customZones ?: HrZoneCalculator.calculateZones(maxHrUsed, restingHr, zoneModel)
             val zoneJson = Json.encodeToString<List<ZoneBounds>>(zones)
             val startedAtMs = System.currentTimeMillis()
+            val deviceAddress = bleManager.deviceAddress.value
+            val saved = try { settingsRepository.savedDevices.first() }
+                catch (e: CancellationException) { throw e }
+                catch (e: Exception) { Log.w(TAG, "Saved devices unreadable", e); emptyList() }
+            val deviceName = deviceNameFor(deviceAddress, saved, bleManager.deviceName)
             val id = db.sessionDao().insert(
-                newSession(label, startedAtMs, maxHrUsed, restingHr, zoneJson, posture)
+                newSession(label, startedAtMs, maxHrUsed, restingHr, zoneJson, posture, deviceName, deviceAddress)
             )
             clock = ActiveClock(startedAtMs)
             hrvTargetSec = 0
@@ -152,10 +175,17 @@ class SessionRepository @Inject constructor(
             activeHrFlow = hrSamples
             sampleJob?.cancel()
             sampleJob = launchSampleJob(id, hrSamples)
+            eventRecorder.start(id, connectionEvents)
             Log.d("HRTracker", "Session $id started: $label posture=$posture")
             id
         }
     }
+
+    private val eventRecorder = ConnectionEventRecorder(
+        scope,
+        insert = { db.connectionEventDao().insert(it) },
+        onError = { id, e, ex -> Log.w(TAG, "Connection event not stored for session $id: $e", ex) }
+    )
 
     private fun launchSampleJob(id: Long, hrSamples: Flow<ParsedHr>): Job = scope.launch {
         hrSamples.collect { parsed ->
@@ -210,6 +240,7 @@ class SessionRepository @Inject constructor(
             val id = _activeSessionId.value ?: return@withLock null
             sampleJob?.cancel()
             sampleJob = null
+            eventRecorder.stop()
             _isPaused.value = false
             _pausedByConnectionLoss.value = false
             activeHrFlow = null
@@ -269,6 +300,7 @@ class SessionRepository @Inject constructor(
             val id = _activeSessionId.value ?: return@withLock
             sampleJob?.cancel()
             sampleJob = null
+            eventRecorder.stop()
             _isPaused.value = false
             _pausedByConnectionLoss.value = false
             activeHrFlow = null
