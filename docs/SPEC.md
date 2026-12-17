@@ -32,7 +32,8 @@ Referenzdokument. Wird **nicht automatisch** in jede Claude-Code-Session geladen
 Session(id, label, startedAt, endedAt, maxHrUsed, restingHr, note,
         zoneSnapshotJson /* DB v2 */, deletedAt /* DB v4 */,
         activeMs, avgBpm, trimp, hrr60, rmssd, metricsVersion, rpe /* DB v6 */,
-        rmssdArtefactPct, rmssdValidBeats, posture /* DB v7 */)
+        rmssdArtefactPct, rmssdValidBeats, posture /* DB v7 */, zoneSeconds /* DB v8 */,
+        deviceName, deviceAddress /* DB v9 */)
 
 HrSample(id, sessionId, timestampMs, bpm, rrIntervalsMs)
 
@@ -40,13 +41,15 @@ SportLabel(id, name, isPredefined)
 
 Milestone(id, sessionId, atSeconds, label /* DB v5 */)
 
+ConnectionEvent(id, sessionId /* FK → Session, CASCADE */, timestampMs, type, gattStatus /* DB v9 */)
+
 UserSettings(age, hrMaxOverride, restingHr, zoneModel, targetZone, 
              chartDynamicScale, widgetVariant, weightKg, sex, autoRestingHr /* DataStore */)
 ```
 
 Vordefinierte Labels: Volleyball, Beach, Krafttraining, Cardio, Trainingbike.
 
-DB-Version 8 (Migration 1→2 `zoneSnapshotJson`; 4→5 Tabelle `milestones` + Index auf `sessionId`; 5→6 Kennzahl-Spalten + `rpe`; 6→7 HRV-Qualität + Haltung: `rmssdArtefactPct`, `rmssdValidBeats`, `posture`; bestehende HRV-Messungen erhalten `posture = SITTING`; 7→8 additiv `zoneSeconds TEXT` nullable, nie destruktiv). `SessionMetrics.VERSION` 5: Backfill füllt zusätzlich `zoneSeconds`; HRV-Sessions verwerfen die ersten 60 s (aktive Zeit) und cachen zusätzlich `rmssdValidBeats`/`rmssdArtefactPct`; v4 rechnet RMSSD mit Ektopie-Filter und Sample-Lücken-Regel neu; v5 rechnet `zoneSeconds` ohne Letztes-Sample-Zuschlag neu. **Gecachte Session-Kennzahlen** (`activeMs`, `avgBpm`, `trimp`, `hrr60`, `rmssd`) berechnet `SessionMetrics.compute` aus den Samples und dem Zonen-Snapshot der Session (nicht aus aktuellen Settings) — nach `stopSession` im Repository-Scope, und beim App-Start für alle Sessions mit `metricsVersion < SessionMetrics.VERSION` (Backfill nach Update bzw. Formeländerung: VERSION erhöhen). Fehler beim Nachrechnen werden pro Session gefangen und geloggt (kein App-Crash beim Start; die Session wird beim nächsten Start erneut versucht). History, Trainingslast und Form-Tab lesen nur diese Spalten; der Detail-Screen rechnet weiterhin live aus den Samples. **UserSettings (Alter, Ruhepuls, HRmax-Override, Zonenmodell, Zielzone, Diagramm-Skalierung, Widget-Variante, Körperdaten) sind DataStore-basiert, nicht in Room persistiert. Kalorien werden auf Basis von `weightKg` und `sex` on-read berechnet und nicht persistiert.**
+DB-Version 9 (Migration 1→2 `zoneSnapshotJson`; 4→5 Tabelle `milestones` + Index auf `sessionId`; 5→6 Kennzahl-Spalten + `rpe`; 6→7 HRV-Qualität + Haltung: `rmssdArtefactPct`, `rmssdValidBeats`, `posture`; bestehende HRV-Messungen erhalten `posture = SITTING`; 7→8 additiv `zoneSeconds TEXT` nullable, nie destruktiv; 8→9 additiv `deviceName`/`deviceAddress TEXT` nullable auf `Session` + Tabelle `ConnectionEvent` mit FK/CASCADE und Index `index_ConnectionEvent_sessionId`, nie destruktiv). `SessionMetrics.VERSION` 5: Backfill füllt zusätzlich `zoneSeconds`; HRV-Sessions verwerfen die ersten 60 s (aktive Zeit) und cachen zusätzlich `rmssdValidBeats`/`rmssdArtefactPct`; v4 rechnet RMSSD mit Ektopie-Filter und Sample-Lücken-Regel neu; v5 rechnet `zoneSeconds` ohne Letztes-Sample-Zuschlag neu. **Gecachte Session-Kennzahlen** (`activeMs`, `avgBpm`, `trimp`, `hrr60`, `rmssd`) berechnet `SessionMetrics.compute` aus den Samples und dem Zonen-Snapshot der Session (nicht aus aktuellen Settings) — nach `stopSession` im Repository-Scope, und beim App-Start für alle Sessions mit `metricsVersion < SessionMetrics.VERSION` (Backfill nach Update bzw. Formeländerung: VERSION erhöhen). Fehler beim Nachrechnen werden pro Session gefangen und geloggt (kein App-Crash beim Start; die Session wird beim nächsten Start erneut versucht). History, Trainingslast und Form-Tab lesen nur diese Spalten; der Detail-Screen rechnet weiterhin live aus den Samples. **UserSettings (Alter, Ruhepuls, HRmax-Override, Zonenmodell, Zielzone, Diagramm-Skalierung, Widget-Variante, Körperdaten) sind DataStore-basiert, nicht in Room persistiert. Kalorien werden auf Basis von `weightKg` und `sex` on-read berechnet und nicht persistiert.**
 
 ### Meilensteine
 
@@ -109,6 +112,11 @@ Gilt ausschließlich im BLE-Modus (`hrSource == BLE`). Watch-Sessions sind nicht
 - **Auto-Resume**: Erreicht der Status wieder `Ready`, wird die Aufzeichnung automatisch fortgesetzt — jedoch **nur**, wenn `pausedByConnectionLoss == true`. Eine vom Nutzer manuell gestartete Pause bleibt unberührt.
 - **Live-Screen**: Zeigt während der Auto-Pause ein Banner „Verbindung verloren — Messung pausiert".
 - **Cleanup**: Der `connectionStateJob` (Coroutine, die den BLE-Status beobachtet) wird in `onRecordingStop()` des Service gecancelt.
+- **Verbindungsereignisse** (DB v9, `ConnectionEvent`): `HrBleManager.connectionEvents` emittiert `CONNECTED` (HR-Notifications aktiv, also `Ready`), `DISCONNECTED` (mit `gattStatus` der GATT-Verbindung; null bei User-Disconnect oder Fake-Dropout) und `RECONNECT_ATTEMPT` (jeder Verbindungsversuch der Schleife, auch der erste). `SessionRepository` speichert sie in einem eigenen Job, der nur in `stopSession`/`discardSession` gecancelt wird, also auch während Auto-Pause läuft. Ohne aktive Session werden Ereignisse verworfen.
+  - Interpretation: `gattStatus` 8 = Supervision-Timeout (außer Reichweite, Sensor aus, Akku leer), 19 = Sensor beendet die Verbindung, 22 = Telefon beendet sie, 0 = sauber bzw. von der App getrennt (z. B. nach Discovery-/CCCD-Fehler), 133/62 = Verbindungsaufbau fehlgeschlagen.
+  - Eine Serie von `RECONNECT_ATTEMPT` ohne `CONNECTED` = Sensor war in dieser Zeit nicht erreichbar. Folgt `CONNECTED` erst nach mehreren Versuchen, war der Sensor vorher nicht erreichbar; der Abstand zwischen den Versuchen wächst bis zur 30-s-Backoff-Obergrenze (plus 10 s Timeout je Versuch), die Wiederverbindung kann also bis zu ~40 s nach Rückkehr des Sensors dauern.
+  - **Eine Aufzeichnungslücke ohne Ereignisse = die Verbindung stand, der Sensor sendete keine gültigen Samples** (z. B. optisches Armband ohne Hautkontakt sendet bpm 0; `HeartRateParser` verwirft das).
+  - Grenzen: Ein Sensorwechsel während der Session ist nicht sichtbar (nur das Start-Gerät steht auf `Session`, Ereignisse haben keine Adresse). Ein Verbindungsversuch, der im 10-s-Timeout ohne Callback endet, erzeugt kein `DISCONNECTED`. Fehler bei Service-Discovery oder CCCD nach dem GATT-Connect erscheinen als `RECONNECT_ATTEMPT` ohne `CONNECTED`.
 
 ## HR-Quelle
 

@@ -71,6 +71,20 @@ class HrBleManager @Inject constructor(
     private val _hrSamples = MutableSharedFlow<ParsedHr>(replay = 0, extraBufferCapacity = 256)
     val hrSamples: SharedFlow<ParsedHr> = _hrSamples.asSharedFlow()
 
+    private val _connectionEvents = MutableSharedFlow<BleConnectionEvent>(replay = 0, extraBufferCapacity = 64)
+    /** Verbindungsereignisse für die Session-Diagnose; ohne Collector (keine aktive Session) verworfen. */
+    val connectionEvents: SharedFlow<BleConnectionEvent> = _connectionEvents.asSharedFlow()
+
+    /** Name des verbundenen/zu verbindenden Geräts laut BLE-Stack; null = unbekannt oder nach disconnect(). */
+    @Volatile var deviceName: String? = null
+        private set
+
+    private fun emitEvent(type: ConnectionEventType, gattStatus: Int? = null) {
+        if (!_connectionEvents.tryEmit(BleConnectionEvent(type, System.currentTimeMillis(), gattStatus))) {
+            Log.w(TAG, "Connection event dropped, buffer full: $type")
+        }
+    }
+
     // ponytail: replay=0 bleibt — SessionRepository.launchSampleJob würde sonst
     // bei jedem startSession/resume den gecachten Vorgänger als Duplikat in Room schreiben.
     val lastHr: StateFlow<ParsedHr?> = _hrSamples.stateIn(scope, SharingStarted.Eagerly, null)
@@ -143,6 +157,7 @@ class HrBleManager @Inject constructor(
             closeGatt()
             _batteryLevel.value = null
             _deviceAddress.value = BleConstants.FAKE_DEVICE_ADDRESS
+            deviceName = FAKE_DEVICE_NAME
             reconnectEnabled = true
             startConnectionLoop { fakeAttempt() }
         }
@@ -187,6 +202,7 @@ class HrBleManager @Inject constructor(
             lastDevice = device
             _batteryLevel.value = null
             _deviceAddress.value = device.address
+            deviceName = runCatching { device.name }.getOrNull()
             reconnectEnabled = true
             startConnectionLoop { device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE) }
         }
@@ -207,6 +223,8 @@ class HrBleManager @Inject constructor(
         }
         _batteryLevel.value = null
         _deviceAddress.value = null
+        deviceName = null
+        emitEvent(ConnectionEventType.DISCONNECTED)
         _connectionState.value = ConnectionState.Disconnected
         Log.d(TAG, "Disconnected (user-initiated)")
     }
@@ -227,6 +245,7 @@ class HrBleManager @Inject constructor(
                     // Checked under the lock: connect()/disconnect() cancel + close under the same lock,
                     // so a cancelled loop can never assign an orphan GATT.
                     if (!isActive) return@launch
+                    emitEvent(ConnectionEventType.RECONNECT_ATTEMPT)
                     _connectionState.value = ConnectionState.Connecting
                     bluetoothGatt = try {
                         connectAttempt()
@@ -270,6 +289,7 @@ class HrBleManager @Inject constructor(
         isFakeActive = true
         startFakeEmission()
         _connectionState.value = ConnectionState.Ready
+        emitEvent(ConnectionEventType.CONNECTED)
         Log.d(TAG, "Fake HR device connected")
         return null
     }
@@ -284,6 +304,7 @@ class HrBleManager @Inject constructor(
             isFakeActive = false
             fakeJob?.cancel()
             fakeJob = null
+            emitEvent(ConnectionEventType.DISCONNECTED)
             if (reconnectEnabled) _connectionState.value = ConnectionState.Reconnecting
             Log.d(TAG, "Dropout sim ${durationMs}ms")
         }
@@ -301,6 +322,7 @@ class HrBleManager @Inject constructor(
                     gatt.discoverServices()
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
+                    emitEvent(ConnectionEventType.DISCONNECTED, status)
                     Log.d(TAG, "GATT disconnected (status=$status)")
                     gatt.close()
                     bluetoothGatt = null
@@ -359,6 +381,7 @@ class HrBleManager @Inject constructor(
             if (status == BluetoothGatt.GATT_SUCCESS) {
                 Log.d(TAG, "CCCD write confirmed — HR notifications active")
                 _connectionState.value = ConnectionState.Ready
+                emitEvent(ConnectionEventType.CONNECTED)
                 requestBatteryLevel(gatt)
             } else {
                 Log.e(TAG, "CCCD write failed: status=$status")

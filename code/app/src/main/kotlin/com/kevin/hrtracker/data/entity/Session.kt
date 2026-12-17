@@ -38,7 +38,11 @@ data class Session(
     /** Körperhaltung (HrvPosture.name), DB v7, nur HRV-Messungen. */
     val posture: String? = null,
     /** Sekunden je Zone als CSV "s1,…,sN", DB v8, Cache aus SessionMetrics. */
-    val zoneSeconds: String? = null
+    val zoneSeconds: String? = null,
+    /** BLE-Name des Sensors bei Session-Start, DB v9; null = unbekannt/Altdaten. */
+    val deviceName: String? = null,
+    /** MAC-Adresse des Sensors bei Session-Start, DB v9; null = unbekannt/Altdaten. */
+    val deviceAddress: String? = null
 ) : SoftDeletable
 
 /** Ruhe-HRV-Messung statt Training — zählt nicht in Trainings-Statistiken und Last. */
