@@ -91,6 +91,10 @@ class DetailViewModel @Inject constructor(
         if (sess?.isHrvMeasurement != true || r == null) null else HrvQuality.reason(r)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** Sensor lieferte nur aus dem Puls abgeleitete RR (z. B. optischer Sensor) → RMSSD "—" mit Hinweis. Live aus den Samples, wie hrv. */
+    val rrSynthetic: StateFlow<Boolean> = samples.map { HrvCalculator.isSyntheticRr(it) }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     /** Aktive Zeit ohne Pausen/Dropouts, null solange die Session läuft. */
     val activeSeconds: StateFlow<Long?> = combine(session, samples) { sess, list ->
         if (sess?.endedAt == null) null else SampleIntervals.activeMs(list) / 1000L
@@ -132,9 +136,11 @@ class DetailViewModel @Inject constructor(
         }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
-    val dominantZone: StateFlow<Int> = timeInZone.map { map ->
-        map.maxByOrNull { it.value }?.key ?: 3
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 3)
+    val dominantZone: StateFlow<Int> = timeInZone.map { HrZoneCalculator.dominantZone(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 3)
+    /** Seconds below the lower bound of zone 1 (own line under "time in zone"). */
+    val belowZone1Seconds: StateFlow<Long> = timeInZone.map { it[HrZoneCalculator.BELOW_ZONE_1] ?: 0L }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
 
     val percentInTargetZone: StateFlow<Float?> = combine(timeInZone, dominantZone) { map, zone ->
         if (map.isEmpty()) null
@@ -223,9 +229,9 @@ class DetailViewModel @Inject constructor(
         val sess = session.value ?: return "{\"fehler\":\"Keine Daten verfügbar\"}"
         val zones = timeInZone.value
         val durationS = activeSeconds.value ?: 0L
-        val zonesJson = zones.entries
-            .sortedBy { it.key }
+        val zonesJson = zones.entries.filter { it.key != HrZoneCalculator.BELOW_ZONE_1 }.sortedBy { it.key }
             .joinToString(",") { "\"${it.key}\":${it.value}" }
-        return """{"avgHf":${s.avgBpm},"maxHf":${s.maxBpm},"dauerSekunden":$durationS,"zeitInZonen":{$zonesJson}}"""
+        val below = zones[HrZoneCalculator.BELOW_ZONE_1] ?: 0L
+        return """{"avgHf":${s.avgBpm},"maxHf":${s.maxBpm},"dauerSekunden":$durationS,"zeitInZonen":{$zonesJson},"zeitUnterZone1":$below}"""
     }
 }

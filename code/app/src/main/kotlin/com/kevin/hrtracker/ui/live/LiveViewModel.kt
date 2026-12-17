@@ -61,6 +61,8 @@ class LiveViewModel @Inject constructor(
 
     private val _timeInZone = MutableStateFlow<Map<Int, Long>>(emptyMap())
     val timeInZone: StateFlow<Map<Int, Long>> = _timeInZone.asStateFlow()
+    val belowZone1Seconds: StateFlow<Long> = _timeInZone.map { it[HrZoneCalculator.BELOW_ZONE_1] ?: 0L }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
 
     val currentZone: StateFlow<Int?> = combine(
         _currentBpm,

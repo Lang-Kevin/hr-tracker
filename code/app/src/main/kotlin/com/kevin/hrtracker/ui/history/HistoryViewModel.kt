@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kevin.hrtracker.data.entity.Session
 import com.kevin.hrtracker.data.entity.isHrvMeasurement
+import com.kevin.hrtracker.data.entity.syntheticRrHrvCount
 import com.kevin.hrtracker.data.entity.toHrvMeasurements
 import com.kevin.hrtracker.data.repository.SessionRepository
 import com.kevin.hrtracker.data.repository.SettingsRepository
@@ -172,6 +173,11 @@ class HistoryViewModel @Inject constructor(
         val measurements = list.toHrvMeasurements()
         if (measurements.isEmpty()) null else Readiness.summarize(measurements, LocalDate.now())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** HRV-Messungen der letzten BASELINE_DAYS ohne RMSSD wegen synthetischer RR (Form-Hinweis). Nur Cache-Spalten. */
+    val syntheticRrHrvCount: StateFlow<Int> = sessions.map { list ->
+        list.syntheticRrHrvCount(System.currentTimeMillis() - Readiness.BASELINE_DAYS * 86_400_000L)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     data class HrrTrend(
         /** (Datum, HRR60) der Trainings der letzten 8 Wochen, älteste zuerst. */

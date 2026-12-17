@@ -82,10 +82,12 @@ fun DetailScreen(
     val stats by viewModel.stats.collectAsStateWithLifecycle()
     val zoneBounds by viewModel.zoneBounds.collectAsStateWithLifecycle()
     val timeInZone by viewModel.timeInZone.collectAsStateWithLifecycle()
+    val belowZone1Seconds by viewModel.belowZone1Seconds.collectAsStateWithLifecycle()
     val dominantZone by viewModel.dominantZone.collectAsStateWithLifecycle()
     val percentInTargetZone by viewModel.percentInTargetZone.collectAsStateWithLifecycle()
     val hrv by viewModel.hrv.collectAsStateWithLifecycle()
     val hrvReason by viewModel.hrvReason.collectAsStateWithLifecycle()
+    val rrSynthetic by viewModel.rrSynthetic.collectAsStateWithLifecycle()
     val trimp by viewModel.trimp.collectAsStateWithLifecycle()
     val calories by viewModel.calories.collectAsStateWithLifecycle()
     val bodyDataMissing by viewModel.bodyDataMissing.collectAsStateWithLifecycle()
@@ -390,6 +392,13 @@ fun DetailScreen(
                 R.string.common_time_in_zone_percent_in_target, ((percentInTargetZone ?: 0f) * 100).toInt()
             )
         )
+        if (belowZone1Seconds > 0L) {
+            Text(
+                stringResource(R.string.common_time_below_zone1, formatElapsed(belowZone1Seconds, DurationStyle.Clock)),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
 
         // Stats grid 3x3
         StatGrid(
@@ -411,6 +420,13 @@ fun DetailScreen(
             ),
             columns = 3
         )
+        if (rrSynthetic) {
+            Text(
+                stringResource(R.string.detail_hrv_synthetic_rr),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
 
         val hrvResult = hrv
         if (session?.isHrvMeasurement == true && hrvResult != null) {

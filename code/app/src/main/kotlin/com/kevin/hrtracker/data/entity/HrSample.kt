@@ -12,7 +12,7 @@ import androidx.room.PrimaryKey
         childColumns = ["sessionId"],
         onDelete = ForeignKey.CASCADE
     )],
-    indices = [Index("sessionId")]
+    indices = [Index(value = ["sessionId", "timestampMs"])]
 )
 data class HrSample(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

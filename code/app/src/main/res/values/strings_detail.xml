@@ -62,4 +62,5 @@
     <string name="detail_chart_mean">Ø %1$d</string>
     <string name="detail_header_meta">%1$s · %2$s</string>
     <string name="detail_milestone_title">M%1$d · %2$s</string>
+    <string name="detail_hrv_synthetic_rr">RMSSD: this sensor sends no real beat-to-beat (RR) intervals, only values derived from the heart rate (e.g. optical sensor). Use a chest strap for HRV.</string>
 </resources>

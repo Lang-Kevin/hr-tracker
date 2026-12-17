@@ -66,6 +66,7 @@ class SessionExporter @Inject constructor(
                 put("max_bpm", bpms.maxOrNull() ?: 0)
                 put("min_bpm", bpms.minOrNull() ?: 0)
                 putJsonObject("time_in_zone_s") {
+                    put("below_z1", timeInZone[HrZoneCalculator.BELOW_ZONE_1] ?: 0L)
                     for (z in 1..5) put("z$z", timeInZone[z] ?: 0L)
                 }
             }

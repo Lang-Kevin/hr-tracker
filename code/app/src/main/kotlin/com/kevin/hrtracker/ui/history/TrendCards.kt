@@ -169,10 +169,11 @@ fun FormTab(
     autoRestingHr: Boolean,
     onAutoRestingHrChange: (Boolean) -> Unit,
     onApplyRestingHr: () -> Unit,
-    onMeasureHrv: () -> Unit
+    onMeasureHrv: () -> Unit,
+    syntheticRrCount: Int
 ) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.md)) {
-        item { ReadinessCard(readiness) }
+        item { ReadinessCard(readiness, syntheticRrCount) }
         item {
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(AppTheme.spacing.md)) {
                 RestingHrCard(readiness, currentRestingHr, autoRestingHr, onAutoRestingHrChange, onApplyRestingHr, Modifier.weight(1f).fillMaxHeight())
@@ -186,7 +187,7 @@ fun FormTab(
 }
 
 @Composable
-private fun ReadinessCard(readiness: ReadinessSummary?) {
+private fun ReadinessCard(readiness: ReadinessSummary?, syntheticRrCount: Int) {
     Card(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
         Column(modifier = Modifier.padding(AppTheme.spacing.md), verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.sm)) {
             val locale = currentLocale()
@@ -213,8 +214,10 @@ private fun ReadinessCard(readiness: ReadinessSummary?) {
                     }
                 }
             }
+            val syntheticHint = if (syntheticRrCount > 0)
+                pluralStringResource(R.plurals.history_readiness_synthetic_rr, syntheticRrCount, syntheticRrCount) else null
             if (readiness == null) {
-                Hint(stringResource(R.string.history_readiness_empty))
+                Hint(syntheticHint ?: stringResource(R.string.history_readiness_empty))
                 return@Column
             }
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(AppTheme.spacing.sm)) {
@@ -262,6 +265,7 @@ private fun ReadinessCard(readiness: ReadinessSummary?) {
                 stringResource(R.string.history_readiness_legend_range, exp(it).roundToInt(), exp(readiness.normalHigh!!).roundToInt())
             } ?: stringResource(R.string.history_readiness_legend)
             Hint(legend + " " + pluralStringResource(R.plurals.history_readiness_last_days, readiness.days.size, readiness.days.size))
+            syntheticHint?.let { Hint(it) }
             Hint(stringResource(R.string.history_readiness_disclaimer))
         }
     }

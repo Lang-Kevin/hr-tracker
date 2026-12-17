@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kevin.hrtracker.R
+import com.kevin.hrtracker.domain.HrZoneCalculator
 import com.kevin.hrtracker.domain.WidgetVariant
 import com.kevin.shared.ui.theme.AppTheme
 
@@ -56,7 +57,11 @@ private fun MinimalLayout(state: PipUiState, accent: Color) {
 private fun StandardLayout(state: PipUiState, accent: Color) {
     BpmRow(state.bpm, accent, valueStyle = MaterialTheme.typography.headlineLarge, iconSize = 24.dp)
     Text(
-        text = state.zone?.let { stringResource(R.string.pip_zone_value, it) } ?: stringResource(R.string.pip_zone_none),
+        text = when (val z = state.zone) {
+            null -> stringResource(R.string.pip_zone_none)
+            HrZoneCalculator.BELOW_ZONE_1 -> stringResource(R.string.pip_zone_below)
+            else -> stringResource(R.string.pip_zone_value, z)
+        },
         style = MaterialTheme.typography.bodyMedium,
         color = accent
     )
@@ -70,7 +75,11 @@ private fun StandardLayout(state: PipUiState, accent: Color) {
 @Composable
 private fun ZoneLayout(state: PipUiState, accent: Color) {
     Text(
-        text = state.zone?.toString() ?: "--",
+        text = when (val z = state.zone) {
+            null -> "--"
+            HrZoneCalculator.BELOW_ZONE_1 -> stringResource(R.string.pip_zone_below_short)
+            else -> z.toString()
+        },
         style = MaterialTheme.typography.displayMedium,
         fontWeight = FontWeight.Bold,
         color = accent

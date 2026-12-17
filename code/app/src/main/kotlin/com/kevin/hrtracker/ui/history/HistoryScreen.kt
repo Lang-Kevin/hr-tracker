@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kevin.hrtracker.R
 import com.kevin.hrtracker.data.entity.Session
 import com.kevin.hrtracker.data.entity.isHrvMeasurement
+import com.kevin.hrtracker.data.entity.rrSynthetic
 import com.kevin.hrtracker.domain.HrvPosture
 import com.kevin.hrtracker.domain.LoadMetric
 import com.kevin.hrtracker.domain.SessionMetrics
@@ -39,6 +40,7 @@ import com.kevin.shared.format.formatDecimal
 import com.kevin.shared.format.formatElapsed
 import com.kevin.shared.format.formatMeasure
 import com.kevin.shared.ui.chart.BarChart
+import com.kevin.shared.ui.chart.ChartDefaults
 import com.kevin.shared.ui.chart.ZoneDistributionBar
 import com.kevin.shared.ui.components.AppTabRow
 import com.kevin.shared.ui.components.EmptyState
@@ -86,6 +88,7 @@ fun HistoryScreen(
     val loadState by viewModel.loadState.collectAsStateWithLifecycle()
     val loadMetric by viewModel.loadMetric.collectAsStateWithLifecycle()
     val readiness by viewModel.readiness.collectAsStateWithLifecycle()
+    val syntheticRrHrvCount by viewModel.syntheticRrHrvCount.collectAsStateWithLifecycle()
     val hrrTrend by viewModel.hrrTrend.collectAsStateWithLifecycle()
     val currentRestingHr by viewModel.currentRestingHr.collectAsStateWithLifecycle()
     val autoRestingHr by viewModel.autoRestingHr.collectAsStateWithLifecycle()
@@ -290,6 +293,7 @@ fun HistoryScreen(
             1 -> StatistikTab(weeklyData, trimpHistory, loadState, loadMetric, viewModel::setLoadMetric)
             2 -> FormTab(
                 readiness = readiness,
+                syntheticRrCount = syntheticRrHrvCount,
                 hrrTrend = hrrTrend,
                 currentRestingHr = currentRestingHr,
                 autoRestingHr = autoRestingHr,
@@ -361,7 +365,8 @@ private fun SessionCard(
             subtitle = stringResource(
                 R.string.history_hrv_subtitle,
                 whenText,
-                session.rmssd?.let { formatMeasure(it.toDouble(), "ms", 0, locale) } ?: "—"
+                session.rmssd?.let { formatMeasure(it.toDouble(), "ms", 0, locale) }
+                    ?: if (session.rrSynthetic) stringResource(R.string.history_hrv_no_real_rr) else "—"
             ),
             selected = selected,
             selectionMode = selectionMode,
@@ -380,8 +385,13 @@ private fun SessionCard(
             trailing = {
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.xs)) {
                     ListCardValue(formatElapsed(activeSeconds, DurationStyle.Compact))
-                    SessionMetrics.decodeZoneSeconds(session.zoneSeconds)?.let {
-                        ZoneDistributionBar(it, Modifier.width(48.dp).height(4.dp))
+                    SessionMetrics.zoneBarDurations(session.zoneSeconds)?.let { durations ->
+                        val chartColors = ChartDefaults.colors()
+                        ZoneDistributionBar(
+                            durations, Modifier.width(48.dp).height(4.dp),
+                            // Index 0 = below zone 1: neutral token in front of the ramp (lib colours index i with zones[i]).
+                            colors = chartColors.copy(zones = listOf(MaterialTheme.colorScheme.outlineVariant) + chartColors.zones)
+                        )
                     }
                 }
             }

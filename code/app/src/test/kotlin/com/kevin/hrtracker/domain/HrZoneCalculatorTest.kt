@@ -258,6 +258,53 @@ class HrZoneCalculatorTest {
         assertEquals(11L, result.values.sum())
     }
 
+    @Test
+    fun zoneFor_belowZone1LowerBound_returnsBelowZone1() {
+        val zones = HrZoneCalculator.calculateZones(200, null)  // Z1 = 100..120
+        assertEquals(0, HrZoneCalculator.zoneFor(99, zones))
+        assertEquals(1, HrZoneCalculator.zoneFor(100, zones))
+        assertEquals(1, HrZoneCalculator.zoneFor(120, zones))
+        assertEquals(2, HrZoneCalculator.zoneFor(121, zones))
+        assertEquals(5, HrZoneCalculator.zoneFor(230, zones))
+    }
+
+    @Test
+    fun zoneFor_emptyZones_returns5() {
+        assertEquals(5, HrZoneCalculator.zoneFor(50, emptyList()))
+    }
+
+    @Test
+    fun aggregateTimeInZone_belowZone1_countedSeparately() {
+        val zones = HrZoneCalculator.calculateZones(200, null)
+        val samples = (0..5).map { t ->
+            HrSample(sessionId = 1, timestampMs = t * 1_000L, bpm = if (t < 3) 80 else 110)
+        }
+        val result = HrZoneCalculator.aggregateTimeInZone(samples, zones)
+        assertEquals(3L, result[HrZoneCalculator.BELOW_ZONE_1])
+        assertEquals(2L, result[1])
+    }
+
+    @Test
+    fun dominantZone_ignoresBelowZone1() {
+        assertEquals(2, HrZoneCalculator.dominantZone(mapOf(0 to 100L, 2 to 10L)))
+    }
+
+    @Test
+    fun dominantZone_onlyBelow_returns1() {
+        assertEquals(1, HrZoneCalculator.dominantZone(mapOf(0 to 50L)))
+    }
+
+    @Test
+    fun dominantZone_zeroSecondZoneDoesNotBeatBelow() {
+        // aggregateTimeInZone keeps zones whose sub-second time floors to 0 s
+        assertEquals(1, HrZoneCalculator.dominantZone(mapOf(0 to 600L, 3 to 0L)))
+    }
+
+    @Test
+    fun dominantZone_empty_returns3() {
+        assertEquals(3, HrZoneCalculator.dominantZone(emptyMap()))
+    }
+
     // --- ZoneModel ---
 
     @Test
