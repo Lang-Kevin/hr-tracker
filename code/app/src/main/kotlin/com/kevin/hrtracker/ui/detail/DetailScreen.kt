@@ -86,6 +86,7 @@ fun DetailScreen(
     val percentInTargetZone by viewModel.percentInTargetZone.collectAsStateWithLifecycle()
     val hrv by viewModel.hrv.collectAsStateWithLifecycle()
     val hrvReason by viewModel.hrvReason.collectAsStateWithLifecycle()
+    val rrSynthetic by viewModel.rrSynthetic.collectAsStateWithLifecycle()
     val trimp by viewModel.trimp.collectAsStateWithLifecycle()
     val calories by viewModel.calories.collectAsStateWithLifecycle()
     val bodyDataMissing by viewModel.bodyDataMissing.collectAsStateWithLifecycle()
@@ -411,6 +412,13 @@ fun DetailScreen(
             ),
             columns = 3
         )
+        if (rrSynthetic) {
+            Text(
+                stringResource(R.string.detail_hrv_synthetic_rr),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
 
         val hrvResult = hrv
         if (session?.isHrvMeasurement == true && hrvResult != null) {

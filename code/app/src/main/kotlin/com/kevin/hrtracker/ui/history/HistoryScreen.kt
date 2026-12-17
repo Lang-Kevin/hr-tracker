@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kevin.hrtracker.R
 import com.kevin.hrtracker.data.entity.Session
 import com.kevin.hrtracker.data.entity.isHrvMeasurement
+import com.kevin.hrtracker.data.entity.rrSynthetic
 import com.kevin.hrtracker.domain.HrvPosture
 import com.kevin.hrtracker.domain.LoadMetric
 import com.kevin.hrtracker.domain.SessionMetrics
@@ -86,6 +87,7 @@ fun HistoryScreen(
     val loadState by viewModel.loadState.collectAsStateWithLifecycle()
     val loadMetric by viewModel.loadMetric.collectAsStateWithLifecycle()
     val readiness by viewModel.readiness.collectAsStateWithLifecycle()
+    val syntheticRrHrvCount by viewModel.syntheticRrHrvCount.collectAsStateWithLifecycle()
     val hrrTrend by viewModel.hrrTrend.collectAsStateWithLifecycle()
     val currentRestingHr by viewModel.currentRestingHr.collectAsStateWithLifecycle()
     val autoRestingHr by viewModel.autoRestingHr.collectAsStateWithLifecycle()
@@ -290,6 +292,7 @@ fun HistoryScreen(
             1 -> StatistikTab(weeklyData, trimpHistory, loadState, loadMetric, viewModel::setLoadMetric)
             2 -> FormTab(
                 readiness = readiness,
+                syntheticRrCount = syntheticRrHrvCount,
                 hrrTrend = hrrTrend,
                 currentRestingHr = currentRestingHr,
                 autoRestingHr = autoRestingHr,
@@ -361,7 +364,8 @@ private fun SessionCard(
             subtitle = stringResource(
                 R.string.history_hrv_subtitle,
                 whenText,
-                session.rmssd?.let { formatMeasure(it.toDouble(), "ms", 0, locale) } ?: "—"
+                session.rmssd?.let { formatMeasure(it.toDouble(), "ms", 0, locale) }
+                    ?: if (session.rrSynthetic) stringResource(R.string.history_hrv_no_real_rr) else "—"
             ),
             selected = selected,
             selectionMode = selectionMode,

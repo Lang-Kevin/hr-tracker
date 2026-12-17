@@ -91,6 +91,10 @@ class DetailViewModel @Inject constructor(
         if (sess?.isHrvMeasurement != true || r == null) null else HrvQuality.reason(r)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** Sensor lieferte nur aus dem Puls abgeleitete RR (z. B. optischer Sensor) → RMSSD "—" mit Hinweis. Live aus den Samples, wie hrv. */
+    val rrSynthetic: StateFlow<Boolean> = samples.map { HrvCalculator.isSyntheticRr(it) }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     /** Aktive Zeit ohne Pausen/Dropouts, null solange die Session läuft. */
     val activeSeconds: StateFlow<Long?> = combine(session, samples) { sess, list ->
         if (sess?.endedAt == null) null else SampleIntervals.activeMs(list) / 1000L

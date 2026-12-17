@@ -9,6 +9,7 @@ import com.kevin.hrtracker.data.entity.HrSample
  *
  * VERSION erhöhen, wenn sich eine Formel ändert: Sessions mit kleinerer metricsVersion
  * werden beim App-Start neu berechnet.
+ * v7: synthetische RR → rmssdValidBeats = 0 (Marker für History/Form).
  */
 data class SessionMetrics(
     val activeMs: Long,
@@ -21,7 +22,7 @@ data class SessionMetrics(
     val zoneSeconds: String? = null
 ) {
     companion object {
-        const val VERSION = 6
+        const val VERSION = 7
 
         fun compute(
             samples: List<HrSample>, maxHr: Int, restingHr: Int?, isHrvMeasurement: Boolean = false,
@@ -34,7 +35,8 @@ data class SessionMetrics(
                 trimp = TrimpCalculator.compute(samples, maxHr, restingHr),
                 hrr60 = HrRecovery.computeHrRecovery(samples.sortedBy { it.timestampMs }, maxHr)?.hrr60,
                 rmssd = hrv?.rmssd,
-                rmssdValidBeats = hrv?.validBeats,
+                // 0 = synthetic RR (no real beats); analyze() never yields 0 valid beats, so the combination rmssd == null && rmssdValidBeats == 0 is unique.
+                rmssdValidBeats = hrv?.validBeats ?: if (HrvCalculator.isSyntheticRr(samples)) 0 else null,
                 rmssdArtefactPct = hrv?.artefactPct,
                 zoneSeconds = zones?.let { encodeZoneSeconds(HrZoneCalculator.aggregateTimeInZone(samples, it), it.size) }
             )

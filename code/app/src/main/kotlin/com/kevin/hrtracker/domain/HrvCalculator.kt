@@ -45,7 +45,9 @@ object HrvCalculator {
      * (siehe [isBreak]). Jede Differenz, die einen geflaggten Schlag berührt, entfällt
      * (keine Interpolation). Ergebnis wird gerundet.
      * [discardFirstMs] verwirft die erste aktive Zeit (Einschwingphase), nur wenn die Aufnahme
-     * länger ist. Synthetische RR (Armband, siehe [isSyntheticRr]) ergibt kein RMSSD → null.
+     * länger ist. Synthetische RR (z. B. optischer Sensor, siehe [isSyntheticRr]) ergibt kein RMSSD → null.
+     * Invariante: ein Ergebnis ≠ null hat immer validBeats ≥ 2 (cnt > 0 braucht zwei ungeflaggte Schläge).
+     * SessionMetrics nutzt rmssdValidBeats = 0 als Marker für synthetische RR, nie ein Ergebnis mit 0 liefern.
      */
     fun analyze(samples: List<HrSample>, discardFirstMs: Long = 0L): HrvResult? {
         // Einfügereihenfolge (Room-id), Zeitstempel nur als Tiebreaker: Wanduhr kann zurückspringen.

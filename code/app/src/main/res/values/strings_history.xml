@@ -105,4 +105,9 @@
     <string name="form_baseline">Baseline %1$s · %2$s</string>
     <string name="form_resting_delta">%1$s vs. 7 days</string>
     <string name="form_hrr_last">Last workout</string>
+    <string name="history_hrv_no_real_rr">— (no real RR)</string>
+    <plurals name="history_readiness_synthetic_rr">
+        <item quantity="one">%d reading without real RR (e.g. optical sensor) was not counted. Use a chest strap for HRV.</item>
+        <item quantity="other">%d readings without real RR (e.g. optical sensor) were not counted. Use a chest strap for HRV.</item>
+    </plurals>
 </resources>

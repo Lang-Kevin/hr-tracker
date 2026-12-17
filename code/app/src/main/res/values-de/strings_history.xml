@@ -105,4 +105,9 @@
     <string name="form_baseline">Basis %1$s · %2$s</string>
     <string name="form_resting_delta">%1$s ggü. 7 Tagen</string>
     <string name="form_hrr_last">Letztes Training</string>
+    <string name="history_hrv_no_real_rr">— (keine echten RR)</string>
+    <plurals name="history_readiness_synthetic_rr">
+        <item quantity="one">%d Messung ohne echte RR (z. B. optischer Sensor) nicht gewertet. Für HRV einen Brustgurt verwenden.</item>
+        <item quantity="other">%d Messungen ohne echte RR (z. B. optischer Sensor) nicht gewertet. Für HRV einen Brustgurt verwenden.</item>
+    </plurals>
 </resources>

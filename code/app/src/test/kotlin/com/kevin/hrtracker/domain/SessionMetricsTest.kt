@@ -2,8 +2,10 @@ package com.kevin.hrtracker.domain
 
 import com.kevin.hrtracker.data.entity.HrSample
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
+import kotlin.math.roundToInt
 
 class SessionMetricsTest {
 
@@ -57,4 +59,32 @@ class SessionMetricsTest {
     @Test
     fun `no zones means no cache`() =
         assertNull(SessionMetrics.compute(zoneSamples, 190, 60, false).zoneSeconds)
+
+    // Optischer Sensor: RR nur aus dem Puls abgeleitet (ganzzahlig gerundet, 1.024-Faktor).
+    private fun armband(n: Int) = (0 until n).map { i ->
+        val bpm = 95 + i % 5
+        HrSample(sessionId = 1, timestampMs = i * 1_000L, bpm = bpm,
+            rrIntervalsMs = (60_000.0 / (1.024 * bpm)).roundToInt().toString())
+    }
+
+    @Test
+    fun `synthetic rr caches no rmssd and zero valid beats`() {
+        val m = SessionMetrics.compute(armband(60), 190, 60)
+        assertNull(m.rmssd)
+        assertEquals(0, m.rmssdValidBeats)
+    }
+
+    @Test
+    fun `samples without rr cache null valid beats not zero`() {
+        val noRr = (0 until 60).map { i -> HrSample(sessionId = 1, timestampMs = i * 1_000L, bpm = 95, rrIntervalsMs = null) }
+        val m = SessionMetrics.compute(noRr, 190, 60)
+        assertNull(m.rmssd)
+        assertNull(m.rmssdValidBeats)
+    }
+
+    @Test
+    fun `fewer than 30 synthetic samples are not marked`() {
+        val m = SessionMetrics.compute(armband(29), 190, 60)
+        assertFalse(m.rmssd == null && m.rmssdValidBeats == 0)
+    }
 }
