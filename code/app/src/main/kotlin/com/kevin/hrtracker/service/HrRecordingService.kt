@@ -76,7 +76,8 @@ class HrRecordingService : BaseRecordingService() {
                 widgetNotificationText(
                     currentVariant, lastBpmValue, zone, elapsed,
                     bpmFormat = getString(R.string.service_notification_bpm),
-                    zoneFormat = getString(R.string.service_notification_zone)
+                    zoneFormat = getString(R.string.service_notification_zone),
+                    belowZoneText = getString(R.string.service_notification_zone_below)
                 )
             )
             .setContentIntent(tapIntent)

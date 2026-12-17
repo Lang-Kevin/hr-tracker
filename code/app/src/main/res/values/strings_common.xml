@@ -5,4 +5,5 @@
     <string name="common_tutorial_done">Done</string>
     <string name="common_time_in_zone_title">TIME IN ZONE</string>
     <string name="common_time_in_zone_percent_in_target">%1$d%% in target zone</string>
+    <string name="common_time_below_zone1">Below Z1: %1$s</string>
 </resources>

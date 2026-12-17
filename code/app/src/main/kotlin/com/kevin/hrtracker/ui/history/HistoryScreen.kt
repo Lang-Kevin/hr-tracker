@@ -40,6 +40,7 @@ import com.kevin.shared.format.formatDecimal
 import com.kevin.shared.format.formatElapsed
 import com.kevin.shared.format.formatMeasure
 import com.kevin.shared.ui.chart.BarChart
+import com.kevin.shared.ui.chart.ChartDefaults
 import com.kevin.shared.ui.chart.ZoneDistributionBar
 import com.kevin.shared.ui.components.AppTabRow
 import com.kevin.shared.ui.components.EmptyState
@@ -384,8 +385,13 @@ private fun SessionCard(
             trailing = {
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.xs)) {
                     ListCardValue(formatElapsed(activeSeconds, DurationStyle.Compact))
-                    SessionMetrics.decodeZoneSeconds(session.zoneSeconds)?.let {
-                        ZoneDistributionBar(it, Modifier.width(48.dp).height(4.dp))
+                    SessionMetrics.zoneBarDurations(session.zoneSeconds)?.let { durations ->
+                        val chartColors = ChartDefaults.colors()
+                        ZoneDistributionBar(
+                            durations, Modifier.width(48.dp).height(4.dp),
+                            // Index 0 = below zone 1: neutral token in front of the ramp (lib colours index i with zones[i]).
+                            colors = chartColors.copy(zones = listOf(MaterialTheme.colorScheme.outlineVariant) + chartColors.zones)
+                        )
                     }
                 }
             }

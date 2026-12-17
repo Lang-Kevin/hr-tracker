@@ -32,7 +32,7 @@ Referenzdokument. Wird **nicht automatisch** in jede Claude-Code-Session geladen
 Session(id, label, startedAt, endedAt, maxHrUsed, restingHr, note,
         zoneSnapshotJson /* DB v2 */, deletedAt /* DB v4 */,
         activeMs, avgBpm, trimp, hrr60, rmssd, metricsVersion, rpe /* DB v6 */,
-        rmssdArtefactPct, rmssdValidBeats, posture /* DB v7 */, zoneSeconds /* DB v8 */,
+        rmssdArtefactPct, rmssdValidBeats, posture /* DB v7 */, zoneSeconds /* DB v8: "s1,…,s5,sU" (sU = unter Z1); Zeilen vor VERSION 8 haben nur 5 Werte */,
         deviceName, deviceAddress /* DB v9 */)
 
 HrSample(id, sessionId, timestampMs, bpm, rrIntervalsMs)
@@ -142,6 +142,8 @@ beziehen Samples direkt aus `HrBleManager.hrSamples` bzw. `HrBleManager.lastHr`.
 
 Zone-Farben (Z1–Z5): Graphit-zu-Akzent-Rampe (`AppTheme.colors.zones`, lib `ZoneMix`); Z5 = Akzentfarbe (siehe Design-System).
 
+**Unter Z1:** BPM unterhalb der unteren Grenze von Z1 ergibt `HrZoneCalculator.BELOW_ZONE_1` (= 0). Das zählt nicht als Z1. Die Farbe ist neutral (`colorScheme.outlineVariant`).
+
 Custom-Zonen-Editor: Leere Felder zeigen den berechneten Default als Placeholder. Beim Ändern einer Grenze werden Nachbargrenzen automatisch kaskadiert, sodass die Reihenfolge stets streng aufsteigend (30–220 BPM) bleibt. "Was bedeuten die Zonen?" öffnet sich über ein Fragezeichen-Icon als Dialog in der Zonen-Vorschau (ersetzt den bisherigen Inline-Hinweis).
 
 ## Screens
@@ -202,6 +204,7 @@ PiP-Fenster und Notification teilen sich eine Einstellung ("Widget-Anzeige" im S
 
 - **Fehlende Werte:** `bpm == null` → `--` an Stelle der Zahl; `zone == null` → das Zonen-Segment entfällt ersatzlos.
 - **Pause-Regel:** `PAUSE` ersetzt die Zeile, die sonst die Dauer zeigt — in `STANDARD` die untere Info-Zeile, in `TIMER` die große Zahl. In `MINIMAL` und `ZONE`, die keine Dauer zeigen, kommt `PAUSE` als zusätzliche kleine Zeile dazu. Die Notification zeigt `PAUSE` nicht — dort bleibt der Text unverändert.
+- **Unter Z1 (Zone 0):** Notification „Unter Zone 1“; PiP „Unter Z1“ (Standard-Layout) bzw. „`<1`“ (Zonen-Layout), Farbe neutral (`onSurfaceVariant`).
 
 ## Analytics (DetailScreen)
 
@@ -215,6 +218,7 @@ PiP-Fenster und Notification teilen sich eine Einstellung ("Widget-Anzeige" im S
   - **Bedingungen:** `null`, wenn Gewicht oder Geschlecht fehlen oder weniger als 2 Samples vorliegen. Keine Persistierung, keine Migration. Hinweistext im Detail-Screen unterscheidet: fehlende Körperdaten → „Gewicht und Geschlecht hinterlegen", sonst → „Zu wenig Messdaten".
 - Zonenverteilung über Snapshot-Grenzen via `HrZoneCalculator.resolveZones(zoneSnapshotJson, maxHr, restingHr)`: Snapshot bevorzugt, Fallback auf Neuberechnung bei fehlendem oder ungültigem JSON — stellt Custom-Zonen-Konsistenz in der Statistik sicher.
 - **Lücken-Ausschluss:** Eine gemeinsame Regel für alle sample-basierten Kennzahlen (`SampleIntervals.MAX_GAP_MS`). Intervalle mit Δt > 5 000 ms zwischen zwei aufeinanderfolgenden Samples (BLE-Dropout) fließen nicht in die Zonenverweildauer ein (`HrZoneCalculator.aggregateTimeInZone`).
+- **Zeit unter Z1:** wird separat ausgewiesen („Unter Z1: m:ss“ unter der Zonenleiste in Detail und Live, nur wenn > 0). Zonenverteilung und dominante Zone nur aus Z1–Z5 (`HrZoneCalculator.dominantZone`: nur unter Z1 → Z1, keine Zeit → Z3). „% in Zielzone“ bezieht sich auf die gesamte aktive Zeit inkl. unter Z1.
 - **Millisekunden-genaue Akkumulation:** `aggregateTimeInZone` summiert pro Zone Millisekunden und rundet erst am Ende auf Sekunden — kein Sub-Sekunden-Verlust pro Intervall bei kurzen/unregelmäßigen BLE-Samples. Kein Zuschlag für das letzte Sample: Summe aller Zonen ≈ aktive Zeit (`SampleIntervals.activeMs`; Abrunden pro Zone, max. 1 s je Zone darunter).
 - **Lücken-Visualisierung:** Der Detail-Chart zeigt erkannte Dropout-Lücken als Linienbruch (NaN-Punkte, display-only). Lücken-Quelle: `HrZoneCalculator.detectGaps`.
 
@@ -254,9 +258,11 @@ Struktur:
 
 ```text
 session    : Metadaten, Körperhaltung (posture), HRmax, Ruhepuls, ZoneModel, Zonengrenzen
-summary    : avg_bpm, max_bpm, min_bpm, time_in_zone
-samples[]  : timestamp, elapsed, bpm, rr_ms, zone
+summary    : avg_bpm, max_bpm, min_bpm, time_in_zone (z1..z5, below_z1)
+samples[]  : timestamp, elapsed, bpm, rr_ms, zone (0 = unter Z1)
 ```
+
+Report-JSON (Detail): `zeitInZonen` enthält nur Z1–Z5, `zeitUnterZone1` die Sekunden unter Z1. CSV `zone` ist `0` unter Z1.
 
 Der Detail-Screen bietet einen Report-Dialog mit einem "Kopieren"-Button, der den Report-JSON direkt via `LocalClipboardManager` in die Zwischenablage kopiert; Toast-Feedback "Report kopiert" bestätigt die Aktion.
 
@@ -277,7 +283,7 @@ Quelle: Shared Lib (SP1–SP4) und Mockups `00-final-screens.html`. Alle Screens
 - **Zahlen-/Datumsformat:** System-Locale (`Locale.getDefault()`, D6); Dauern über `formatElapsed` (Hms/Compact/Clock).
 - **Mockup-Abweichungen (D8):** (a) Statistik-Trend nur ACWR-Linie mit Band 0,8–1,3; (b) Form-Baseline = exp(Mitte von ln Normalbereich), „Baseline 44 ms · +9 %“; (c) History behält Label- und Datumsfilter, keine „Workouts/HRV“-Chips; (d) Ruhepuls-Delta = aktuell − `restingHr7`, ausgeblendet wenn einer fehlt; (e) Wochenlabel EN „W36“, DE „KW 36“; (f) Statistik behält 6-Wochen-Tabelle und TRIMP-Verlauf.
 - **Form „Messen“ (D10):** Button navigiert zum Scan (dort HRV-Dialog).
-- **Room v8 (D2):** `Session.zoneSeconds` cached Zonensekunden für die Mini-Zonenleiste in History; `null` → keine Leiste.
+- **Room v8 (D2):** `Session.zoneSeconds` cached Zonensekunden für die Mini-Zonenleiste in History; `null` → keine Leiste. Erstes Segment = unter Z1 (neutral, `outlineVariant`).
 
 Statistik-Kachel-Werte (`StatItem`, Shared Lib): immer einzeilig (`maxLines = 1`), `autoSize = TextAutoSize.StepBased` schrumpft bis 14sp bei Überlänge, wächst aber nie über `headlineSmall` hinaus.
 

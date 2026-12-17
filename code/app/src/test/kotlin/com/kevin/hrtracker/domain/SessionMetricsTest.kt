@@ -4,6 +4,7 @@ import com.kevin.hrtracker.data.entity.HrSample
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.roundToInt
 
@@ -38,9 +39,17 @@ class SessionMetricsTest {
 
     @Test
     fun `zone seconds codec round trip`() {
-        val csv = SessionMetrics.encodeZoneSeconds(mapOf(1 to 90L, 3 to 916L), zoneCount = 5)
-        assertEquals("90,0,916,0,0", csv)
-        assertEquals(listOf(90L, 0L, 916L, 0L, 0L), SessionMetrics.decodeZoneSeconds(csv))
+        val csv = SessionMetrics.encodeZoneSeconds(mapOf(1 to 90L, 3 to 916L, 0 to 42L), zoneCount = 5)
+        assertEquals("90,0,916,0,0,42", csv)
+        assertEquals(listOf(90L, 0L, 916L, 0L, 0L, 42L), SessionMetrics.decodeZoneSeconds(csv))
+    }
+
+    @Test
+    fun `zone bar durations put below first and accept legacy rows`() {
+        assertEquals(listOf(6L, 1L, 2L, 3L, 4L, 5L), SessionMetrics.zoneBarDurations("1,2,3,4,5,6"))
+        assertEquals(listOf(0L, 1L, 2L, 3L, 4L, 5L), SessionMetrics.zoneBarDurations("1,2,3,4,5"))
+        assertNull(SessionMetrics.zoneBarDurations("1,2,3"))
+        assertNull(SessionMetrics.zoneBarDurations(null))
     }
 
     @Test
@@ -53,7 +62,8 @@ class SessionMetricsTest {
         val zones = HrZoneCalculator.resolveZones(null, 190, 60)
         val m = SessionMetrics.compute(zoneSamples, 190, 60, false, zones = zones)
         val expected = HrZoneCalculator.aggregateTimeInZone(zoneSamples, zones)
-        assertEquals((1..zones.size).map { expected[it] ?: 0L }, SessionMetrics.decodeZoneSeconds(m.zoneSeconds))
+        assertTrue((expected[0] ?: 0L) > 0L)  // samples at 100..124 bpm are below Z1 (125)
+        assertEquals((1..zones.size).map { expected[it] ?: 0L } + (expected[0] ?: 0L), SessionMetrics.decodeZoneSeconds(m.zoneSeconds))
     }
 
     @Test

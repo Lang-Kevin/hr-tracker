@@ -10,6 +10,7 @@ import com.kevin.hrtracker.data.entity.HrSample
  * VERSION erhöhen, wenn sich eine Formel ändert: Sessions mit kleinerer metricsVersion
  * werden beim App-Start neu berechnet.
  * v7: synthetische RR → rmssdValidBeats = 0 (Marker für History/Form).
+ * v8: zoneSeconds mit Unter-Z1-Bucket am Ende; BPM unter Z1 zählt nicht mehr als Z1.
  */
 data class SessionMetrics(
     val activeMs: Long,
@@ -22,7 +23,7 @@ data class SessionMetrics(
     val zoneSeconds: String? = null
 ) {
     companion object {
-        const val VERSION = 7
+        const val VERSION = 8
 
         fun compute(
             samples: List<HrSample>, maxHr: Int, restingHr: Int?, isHrvMeasurement: Boolean = false,
@@ -42,9 +43,19 @@ data class SessionMetrics(
             )
         }
 
-        /** "s1,…,sN" in whole seconds, zone 1 first; missing zones are 0. */
+        /** "s1,…,sN,sU" in whole seconds: zone 1 first, last = time below zone 1 ([HrZoneCalculator.BELOW_ZONE_1]); missing zones are 0. Rows before VERSION 8 lack sU. */
         fun encodeZoneSeconds(timeInZone: Map<Int, Long>, zoneCount: Int): String =
-            (1..zoneCount).joinToString(",") { z -> (timeInZone[z] ?: 0L).toString() }
+            ((1..zoneCount) + HrZoneCalculator.BELOW_ZONE_1).joinToString(",") { z -> (timeInZone[z] ?: 0L).toString() }
+
+        /** History mini bar: [below Z1, Z1..ZN]. Old format without the below bucket → 0. null for invalid input or length. */
+        fun zoneBarDurations(csv: String?, zoneCount: Int = 5): List<Long>? {
+            val v = decodeZoneSeconds(csv) ?: return null
+            return when (v.size) {
+                zoneCount + 1 -> listOf(v[zoneCount]) + v.take(zoneCount)
+                zoneCount -> listOf(0L) + v
+                else -> null
+            }
+        }
 
         /** Inverse of [encodeZoneSeconds]; null for null/blank/malformed/negative input (UI then hides the bar). */
         fun decodeZoneSeconds(csv: String?): List<Long>? {

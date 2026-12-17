@@ -68,6 +68,7 @@ fun LiveScreen(
     val elapsed by viewModel.elapsedSeconds.collectAsStateWithLifecycle()
     val targetZone by viewModel.targetZone.collectAsStateWithLifecycle()
     val timeInZone by viewModel.timeInZone.collectAsStateWithLifecycle()
+    val belowZone1Seconds by viewModel.belowZone1Seconds.collectAsStateWithLifecycle()
     val percentInTargetZone by viewModel.percentInTargetZone.collectAsStateWithLifecycle()
     val zoneBounds by viewModel.zoneBounds.collectAsStateWithLifecycle()
     val sessionLabel by viewModel.sessionLabel.collectAsStateWithLifecycle()
@@ -288,6 +289,13 @@ fun LiveScreen(
                 R.string.common_time_in_zone_percent_in_target, ((percentInTargetZone ?: 0f) * 100).toInt()
             )
         )
+        if (belowZone1Seconds > 0L) {
+            Text(
+                stringResource(R.string.common_time_below_zone1, formatElapsed(belowZone1Seconds, DurationStyle.Clock)),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
 
         Spacer(Modifier.height(AppTheme.spacing.md))
 
