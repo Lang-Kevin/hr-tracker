@@ -21,7 +21,6 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -176,29 +175,17 @@ class SessionRepository @Inject constructor(
             activeHrFlow = hrSamples
             sampleJob?.cancel()
             sampleJob = launchSampleJob(id, hrSamples)
-            eventJob?.cancel()
-            eventJob = launchEventJob(id, connectionEvents)
+            eventRecorder.start(id, connectionEvents)
             Log.d("HRTracker", "Session $id started: $label posture=$posture")
             id
         }
     }
 
-    private var eventJob: Job? = null
-
-    // UNDISPATCHED: subscribes to the hot flow before startSession returns (no lost first event)
-    private fun launchEventJob(id: Long, events: Flow<BleConnectionEvent>): Job =
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            events.collect { e ->
-                try {
-                    db.connectionEventDao().insert(connectionEventRow(id, e))
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (ex: Exception) {
-                    // e.g. FK violation if discard raced an in-flight insert — never crash the scope
-                    Log.w(TAG, "Connection event not stored for session $id: $e", ex)
-                }
-            }
-        }
+    private val eventRecorder = ConnectionEventRecorder(
+        scope,
+        insert = { db.connectionEventDao().insert(it) },
+        onError = { id, e, ex -> Log.w(TAG, "Connection event not stored for session $id: $e", ex) }
+    )
 
     private fun launchSampleJob(id: Long, hrSamples: Flow<ParsedHr>): Job = scope.launch {
         hrSamples.collect { parsed ->
@@ -253,8 +240,7 @@ class SessionRepository @Inject constructor(
             val id = _activeSessionId.value ?: return@withLock null
             sampleJob?.cancel()
             sampleJob = null
-            eventJob?.cancel()
-            eventJob = null
+            eventRecorder.stop()
             _isPaused.value = false
             _pausedByConnectionLoss.value = false
             activeHrFlow = null
@@ -314,8 +300,7 @@ class SessionRepository @Inject constructor(
             val id = _activeSessionId.value ?: return@withLock
             sampleJob?.cancel()
             sampleJob = null
-            eventJob?.cancel()
-            eventJob = null
+            eventRecorder.stop()
             _isPaused.value = false
             _pausedByConnectionLoss.value = false
             activeHrFlow = null
