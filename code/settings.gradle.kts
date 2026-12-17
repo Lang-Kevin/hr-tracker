@@ -14,7 +14,7 @@ val sharedLibPath = java.util.Properties().apply {
 }.getProperty("sharedLibPath") ?: "../../shared-app-lib"
 includeBuild(sharedLibPath)
 // Security: raises vulnerable transitive versions in the build tooling (AGP plugin classpath,
-// Android lint, Unified Test Platform). None of these ship in the APK, but the CVE check
+// Android lint, Unified Test Platform). None of these currently ship in the APK, but the CVE check
 // (.github/workflows/security.yml) flags them. Only raises versions, never downgrades.
 // Drop an entry once AGP brings a fixed version itself.
 gradle.allprojects {
@@ -39,6 +39,9 @@ gradle.allprojects {
             group == "org.bitbucket.b_c" && name == "jose4j" -> "0.9.7"
             group == "org.apache.commons" && name == "commons-lang3" -> "3.21.0"
             group == "org.apache.httpcomponents" && name == "httpclient" -> "4.5.14"
+            // GHSA-xxph-c9ww-hj94; keep the requested flavour (-jre / -android).
+            group == "com.google.guava" && name == "guava" ->
+                if (version.endsWith("-android")) "33.7.2-android" else "33.7.2-jre"
             else -> return@Action
         }
         if (older(version, fixed)) {
