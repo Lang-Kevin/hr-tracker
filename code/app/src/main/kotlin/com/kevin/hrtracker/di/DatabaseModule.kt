@@ -81,13 +81,22 @@ object DatabaseModule {
         }
     }
 
+    private val MIGRATION_9_10 = object : Migration(9, 10) {
+        override fun migrate(database: SupportSQLiteDatabase) {
+            // (sessionId, timestampMs) replaces the single-column index: serves WHERE sessionId (incl. FK CASCADE)
+            // and ORDER BY timestampMs without a temp sort. The old index must go, Room validates the index set.
+            database.execSQL("DROP INDEX IF EXISTS `index_HrSample_sessionId`")
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_HrSample_sessionId_timestampMs` ON `HrSample` (`sessionId`, `timestampMs`)")
+        }
+    }
+
     private val predefinedLabels = listOf("Allg. Training", "Beachvolleyball", "Trainingsbike", "Volleyball")
 
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): HrDatabase =
         Room.databaseBuilder(context, HrDatabase::class.java, "hr_tracker.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
             .addCallback(object : androidx.room.RoomDatabase.Callback() {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     predefinedLabels.forEach { name ->

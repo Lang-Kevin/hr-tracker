@@ -10,7 +10,7 @@ import com.kevin.hrtracker.data.entity.SportLabel
 
 @Database(
     entities = [Session::class, HrSample::class, SportLabel::class, Milestone::class, ConnectionEvent::class],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class HrDatabase : RoomDatabase() {
