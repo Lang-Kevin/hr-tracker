@@ -28,6 +28,11 @@ object HrvCalculator {
     private const val ECTOPIC_K = 4.0
     private const val ECTOPIC_MIN_MS = 50.0
     private const val ECTOPIC_HALF_WINDOW = 45  // ±45 Diffs = 91er-Fenster
+    // Armband sendet genau eine RR = 60000/bpm pro Notification → rr*1.024*bpm/1000 ≈ 60 (gemessen 59,8–60,1).
+    private const val SYNTH_MIN_RR_SAMPLES = 30
+    private const val SYNTH_MIN_DERIVED_PCT = 90
+    // 0,4: deckt auch abschneidende Firmware bei 220 bpm (max. ~0,34); echte RR liegen bei ~61,44.
+    private const val SYNTH_TOLERANCE = 0.4
 
     private class Beat(val rr: Int, val breakBefore: Boolean)
 
@@ -40,12 +45,12 @@ object HrvCalculator {
      * (siehe [isBreak]). Jede Differenz, die einen geflaggten Schlag berührt, entfällt
      * (keine Interpolation). Ergebnis wird gerundet.
      * [discardFirstMs] verwirft die erste aktive Zeit (Einschwingphase), nur wenn die Aufnahme
-     * länger ist.
+     * länger ist. Synthetische RR (Armband, siehe [isSyntheticRr]) ergibt kein RMSSD → null.
      */
     fun analyze(samples: List<HrSample>, discardFirstMs: Long = 0L): HrvResult? {
         // Einfügereihenfolge (Room-id), Zeitstempel nur als Tiebreaker: Wanduhr kann zurückspringen.
         val sorted = samples.sortedWith(compareBy<HrSample>({ it.id }, { it.timestampMs }))
-        if (sorted.isEmpty()) return null
+        if (sorted.isEmpty() || isSyntheticRr(sorted)) return null
         val (activeMs, reachedIdx) = activeAndStart(sorted, discardFirstMs)
         // ponytail: kurze Messungen werden komplett ausgewertet und sind immer TOO_SHORT.
         val discard = if (discardFirstMs > 0 && activeMs > discardFirstMs) discardFirstMs else 0L
@@ -83,6 +88,18 @@ object HrvCalculator {
     }
 
     fun rmssd(samples: List<HrSample>): Int? = analyze(samples)?.rmssd
+
+    // "RR-Samples" = Samples mit mindestens einem parsebaren RR-Wert.
+    internal fun isSyntheticRr(samples: List<HrSample>): Boolean {
+        val rrSamples = samples.mapNotNull { s ->
+            s.rrIntervalsMs?.split(",")?.mapNotNull { it.trim().toIntOrNull() }?.takeIf { it.isNotEmpty() }?.let { s.bpm to it }
+        }
+        if (rrSamples.size < SYNTH_MIN_RR_SAMPLES) return false
+        val derived = rrSamples.count { (bpm, rrs) ->
+            rrs.size == 1 && abs(rrs[0] * 1.024 * bpm / 1000.0 - 60.0) <= SYNTH_TOLERANCE
+        }
+        return derived * 100 >= rrSamples.size * SYNTH_MIN_DERIVED_PCT
+    }
 
     internal fun flagArtefacts(rr: List<Int>): BooleanArray {
         val n = rr.size

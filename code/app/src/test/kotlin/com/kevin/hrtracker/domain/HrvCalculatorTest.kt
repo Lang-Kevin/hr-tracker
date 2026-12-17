@@ -2,7 +2,10 @@ package com.kevin.hrtracker.domain
 
 import com.kevin.hrtracker.data.entity.HrSample
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
 import kotlin.math.roundToInt
@@ -245,5 +248,41 @@ class HrvCalculatorTest {
         }
         assertEquals(emptyList<Int>(), flagsFor(1040))
         assertEquals(listOf(30), flagsFor(1060))
+    }
+
+    // Armband: eine RR pro Notification, RR = 60000/bpm, gespeichert wie der Code es tut.
+    private fun armband(n: Int, baseBpm: Int = 95) = (0 until n).map { i ->
+        val bpm = baseBpm + (i * 7) % 36
+        HrSample(sessionId = 1, timestampMs = i * 500L, bpm = bpm, rrIntervalsMs = ((60000 / bpm * 1000 + 512) / 1024).toString())
+    }
+
+    @Test
+    fun `synthetic armband rr yields no rmssd`() {
+        val samples = armband(200)
+        assertTrue(HrvCalculator.isSyntheticRr(samples))
+        assertNull(HrvCalculator.analyze(samples))
+    }
+
+    @Test
+    fun `chest strap rr is not synthetic`() {
+        val samples = (0 until 120).map { i -> s(i * 1000L, if (i % 2 == 0) "980,1020" else "1010") }
+        assertFalse(HrvCalculator.isSyntheticRr(samples))
+        assertNotNull(HrvCalculator.analyze(samples))
+    }
+
+    @Test
+    fun `synthetic armband rr is detected at very high heart rate`() {
+        assertTrue(HrvCalculator.isSyntheticRr(armband(200, baseBpm = 185)))
+    }
+
+    @Test
+    fun `fewer than 30 synthetic rr samples are not synthetic`() {
+        assertFalse(HrvCalculator.isSyntheticRr(armband(29)))
+    }
+
+    @Test
+    fun `steady heart at 60 bpm with varying rr is not synthetic`() {
+        val samples = (0 until 200).map { i -> s(i * 1000L, (950 + (i * 37) % 101).toString()) }
+        assertFalse(HrvCalculator.isSyntheticRr(samples))
     }
 }
