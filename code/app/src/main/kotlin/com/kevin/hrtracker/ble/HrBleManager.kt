@@ -152,11 +152,21 @@ class HrBleManager @Inject constructor(
         fakeJob = scope.launch {
             // Sine wave: period 120s, center 130 BPM, amplitude 40 → sweeps Z1(~90) to Z5(~170)
             var t = 0
+            // Phasen-Akkumulator: 1 Hz Tick, RR-Intervalle passend zur BPM (0..2 pro Tick)
+            var carryMs = 0.0
+            var nextRr = 0
             while (isFakeActive) {
                 val base = (130 + 40 * sin(t * 2 * PI / 120)).toInt()
                 val bpm = (base + (-2..2).random()).coerceIn(55, 185)
-                val rrMs = (60_000.0 / bpm).toInt()
-                _hrSamples.emit(ParsedHr(bpm, listOf(rrMs + (-20..20).random())))
+                if (nextRr == 0) nextRr = (60_000.0 / bpm).toInt() + (-20..20).random()
+                carryMs += 1_000.0
+                val rrs = mutableListOf<Int>()
+                while (carryMs >= nextRr) {
+                    rrs += nextRr
+                    carryMs -= nextRr
+                    nextRr = (60_000.0 / bpm).toInt() + (-20..20).random()
+                }
+                _hrSamples.emit(ParsedHr(bpm, rrs))
                 delay(1_000L)
                 t++
             }

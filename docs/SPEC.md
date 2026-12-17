@@ -46,7 +46,7 @@ UserSettings(age, hrMaxOverride, restingHr, zoneModel, targetZone,
 
 Vordefinierte Labels: Volleyball, Beach, Krafttraining, Cardio, Trainingbike.
 
-DB-Version 8 (Migration 1→2 `zoneSnapshotJson`; 4→5 Tabelle `milestones` + Index auf `sessionId`; 5→6 Kennzahl-Spalten + `rpe`; 6→7 HRV-Qualität + Haltung: `rmssdArtefactPct`, `rmssdValidBeats`, `posture`; bestehende HRV-Messungen erhalten `posture = SITTING`; 7→8 additiv `zoneSeconds TEXT` nullable, nie destruktiv). `SessionMetrics.VERSION` 3: Backfill füllt zusätzlich `zoneSeconds`; HRV-Sessions verwerfen die ersten 60 s (aktive Zeit) und cachen zusätzlich `rmssdValidBeats`/`rmssdArtefactPct`. **Gecachte Session-Kennzahlen** (`activeMs`, `avgBpm`, `trimp`, `hrr60`, `rmssd`) berechnet `SessionMetrics.compute` aus den Samples und dem Zonen-Snapshot der Session (nicht aus aktuellen Settings) — nach `stopSession` im Repository-Scope, und beim App-Start für alle Sessions mit `metricsVersion < SessionMetrics.VERSION` (Backfill nach Update bzw. Formeländerung: VERSION erhöhen). Fehler beim Nachrechnen werden pro Session gefangen und geloggt (kein App-Crash beim Start; die Session wird beim nächsten Start erneut versucht). History, Trainingslast und Form-Tab lesen nur diese Spalten; der Detail-Screen rechnet weiterhin live aus den Samples. **UserSettings (Alter, Ruhepuls, HRmax-Override, Zonenmodell, Zielzone, Diagramm-Skalierung, Widget-Variante, Körperdaten) sind DataStore-basiert, nicht in Room persistiert. Kalorien werden auf Basis von `weightKg` und `sex` on-read berechnet und nicht persistiert.**
+DB-Version 8 (Migration 1→2 `zoneSnapshotJson`; 4→5 Tabelle `milestones` + Index auf `sessionId`; 5→6 Kennzahl-Spalten + `rpe`; 6→7 HRV-Qualität + Haltung: `rmssdArtefactPct`, `rmssdValidBeats`, `posture`; bestehende HRV-Messungen erhalten `posture = SITTING`; 7→8 additiv `zoneSeconds TEXT` nullable, nie destruktiv). `SessionMetrics.VERSION` 5: Backfill füllt zusätzlich `zoneSeconds`; HRV-Sessions verwerfen die ersten 60 s (aktive Zeit) und cachen zusätzlich `rmssdValidBeats`/`rmssdArtefactPct`; v4 rechnet RMSSD mit Ektopie-Filter und Sample-Lücken-Regel neu; v5 rechnet `zoneSeconds` ohne Letztes-Sample-Zuschlag neu. **Gecachte Session-Kennzahlen** (`activeMs`, `avgBpm`, `trimp`, `hrr60`, `rmssd`) berechnet `SessionMetrics.compute` aus den Samples und dem Zonen-Snapshot der Session (nicht aus aktuellen Settings) — nach `stopSession` im Repository-Scope, und beim App-Start für alle Sessions mit `metricsVersion < SessionMetrics.VERSION` (Backfill nach Update bzw. Formeländerung: VERSION erhöhen). Fehler beim Nachrechnen werden pro Session gefangen und geloggt (kein App-Crash beim Start; die Session wird beim nächsten Start erneut versucht). History, Trainingslast und Form-Tab lesen nur diese Spalten; der Detail-Screen rechnet weiterhin live aus den Samples. **UserSettings (Alter, Ruhepuls, HRmax-Override, Zonenmodell, Zielzone, Diagramm-Skalierung, Widget-Variante, Körperdaten) sind DataStore-basiert, nicht in Room persistiert. Kalorien werden auf Basis von `weightKg` und `sex` on-read berechnet und nicht persistiert.**
 
 ### Meilensteine
 
@@ -69,7 +69,7 @@ bit3 = Energy Expended vorhanden
 bit4 = RR-Intervalle vorhanden
 ```
 
-RR-Umrechnung: `rr_ms = raw * 1000 / 1024`
+RR-Umrechnung: `rr_ms = raw * 1000 / 1024`, kaufmännisch gerundet (`(raw * 1000 + 512) / 1024`, kein Abschneide-Bias)
 
 Gültiger BPM-Bereich: **30–220**. Samples außerhalb dieses Bereichs (z. B. Kein-Kontakt-Readings mit bpm = 0) werden in `HeartRateParser` **verworfen** (Rückgabe `null`), nicht auf 30 geklemmt. So fließen keine Ausreißer in Live-Anzeige, Durchschnitt oder Export ein.
 
@@ -198,7 +198,7 @@ PiP-Fenster und Notification teilen sich eine Einstellung ("Widget-Anzeige" im S
 ## Analytics (DetailScreen)
 
 - **Aktive Zeit** (`SampleIntervals.activeMs`): Summe der Sample-Intervalle ≤ 5 000 ms — Pausen (manuell und Auto-Pause) und Dropouts zählen nicht. Stat „AKTIV“; der Header zeigt weiter die Gesamtdauer. **Ø-BPM** zeitgewichtet über dieselben Intervalle (`SampleIntervals.avgBpm`).
-- **RMSSD** aus RR-Intervallen (`HrvCalculator.analyze`, Wrapper `rmssd()`; Watch-Sessions haben keine RR → "–"). Artefakt: RR außerhalb 300–2000 ms oder > 30 % vom Median des 11-Schlag-Fensters; Differenzen, die einen Artefakt berühren, entfallen (keine Interpolation); gerundet. Über eine Sample-Lücke > 5 000 ms wird nicht differenziert. Qualitäts-Gates (`HrvQuality`): ≥ 180 s, ≥ 180 gültige Schläge, ≤ 5 % Artefakte, sonst unzuverlässig. Detail-Screen: Qualitätszeile („Qualität: n Schläge, x % Artefakte“) bzw. „Nicht verlässlich: <Grund>“ mit ausgegrauter RMSSD.
+- **RMSSD** aus RR-Intervallen (`HrvCalculator.analyze`, Wrapper `rmssd()`; Watch-Sessions haben keine RR → "–"). Reihenfolge der Schläge = Einfüge-Reihenfolge (`HrSample.id`), nicht Wanduhr (robust gegen Uhrsprünge; gilt nur für RMSSD — aktive Zeit, Ø-Puls, TRIMP sortieren weiter nach Timestamp, nach einem Uhrsprung können `analysedSeconds` und angezeigte aktive Zeit minimal abweichen). Artefakt: RR außerhalb 300–2000 ms oder > 30 % vom Median des 11-Schlag-Fensters, oder Ektopie-Muster (isolierte Spitze/Senke: eingehende und ausgehende Differenz beide > max(4 × Median |ΔRR| der ±45 umliegenden Differenzen, 50 ms) mit entgegengesetztem Vorzeichen); Differenzen, die einen Artefakt berühren, entfallen (keine Interpolation); gerundet. Nicht differenziert wird über eine Sample-Lücke > 5 000 ms, über Δt ≤ 0 (Uhr zurückgesprungen) und über eine verlorene Notification (Δt > max(1 600 ms, RR-Summe des Folge-Samples + 400 ms); HR8 sendet ~1 Hz). Qualitäts-Gates (`HrvQuality`): ≥ 180 s, ≥ 180 gültige Schläge, ≤ 5 % Artefakte, sonst unzuverlässig. Detail-Screen: Qualitätszeile („Qualität: n Schläge, x % Artefakte“) bzw. „Nicht verlässlich: <Grund>“ mit ausgegrauter RMSSD.
 - **TRIMP** (Bannister, Karvonen-Ratio; Fallback %HRmax × Dauer), sample-weise integriert (`TrimpCalculator`): pro Intervall zwischen zwei Samples `Δt[min] × r × e^(1.92 r)` bzw. `Δt[min] × BPM/HRmax × 100`. Intervalle > 5 000 ms (Pause, BLE-Dropout) zählen nicht. Detail-Screen und TRIMP-Verlauf (History, letzte 15 Sessions) nutzen dieselbe Berechnung.
 - **Kalorien** (Aktivkalorien, Keytel minus Grundumsatz): On-read aus den HR-Samples, Gewicht, Alter und Geschlecht berechnet (`CalorieCalculator.estimateActiveKcal`).
   - **Brutto (Keytel, kcal/min):** Männer `(-55.0969 + 0.6309 × BPM + 0.1988 × Gewicht + 0.2017 × Alter) / 4.184`, Frauen `(-20.4022 + 0.4472 × BPM − 0.1263 × Gewicht + 0.074 × Alter) / 4.184` (Formel liefert kJ/min, daher `/ 4.184`).
@@ -207,7 +207,7 @@ PiP-Fenster und Notification teilen sich eine Einstellung ("Widget-Anzeige" im S
   - **Bedingungen:** `null`, wenn Gewicht oder Geschlecht fehlen oder weniger als 2 Samples vorliegen. Keine Persistierung, keine Migration. Hinweistext im Detail-Screen unterscheidet: fehlende Körperdaten → „Gewicht und Geschlecht hinterlegen", sonst → „Zu wenig Messdaten".
 - Zonenverteilung über Snapshot-Grenzen via `HrZoneCalculator.resolveZones(zoneSnapshotJson, maxHr, restingHr)`: Snapshot bevorzugt, Fallback auf Neuberechnung bei fehlendem oder ungültigem JSON — stellt Custom-Zonen-Konsistenz in der Statistik sicher.
 - **Lücken-Ausschluss:** Eine gemeinsame Regel für alle sample-basierten Kennzahlen (`SampleIntervals.MAX_GAP_MS`). Intervalle mit Δt > 5 000 ms zwischen zwei aufeinanderfolgenden Samples (BLE-Dropout) fließen nicht in die Zonenverweildauer ein (`HrZoneCalculator.aggregateTimeInZone`).
-- **Millisekunden-genaue Akkumulation:** `aggregateTimeInZone` summiert pro Zone Millisekunden und rundet erst am Ende auf Sekunden — kein Sub-Sekunden-Verlust pro Intervall bei kurzen/unregelmäßigen BLE-Samples.
+- **Millisekunden-genaue Akkumulation:** `aggregateTimeInZone` summiert pro Zone Millisekunden und rundet erst am Ende auf Sekunden — kein Sub-Sekunden-Verlust pro Intervall bei kurzen/unregelmäßigen BLE-Samples. Kein Zuschlag für das letzte Sample: Summe aller Zonen ≈ aktive Zeit (`SampleIntervals.activeMs`; Abrunden pro Zone, max. 1 s je Zone darunter).
 - **Lücken-Visualisierung:** Der Detail-Chart zeigt erkannte Dropout-Lücken als Linienbruch (NaN-Punkte, display-only). Lücken-Quelle: `HrZoneCalculator.detectGaps`.
 
 ## Charts / Visualisierung (Shared-Lib `LineChart`)
@@ -240,10 +240,12 @@ V1: **JSON**. CSV ist V2 (Batch 6 erledigt).
 
 Zonengrenzen in JSON und CSV werden über `HrZoneCalculator.resolveZones` aus dem persistierten `zoneSnapshotJson` gelesen (Custom-Zonen-konsistent); Fallback auf Neuberechnung nur bei fehlendem oder ungültigem Snapshot.
 
+`zone_model` wird nicht persistiert, sondern aus den Snapshot-Zonen erkannt (`HrZoneCalculator.detectZoneModel`): Grenzen identisch mit Karvonen (nur mit Ruhepuls) → `karvonen`, mit %HRmax → `percent_hrmax`, sonst `custom`.
+
 Struktur:
 
 ```text
-session    : Metadaten, HRmax, Ruhepuls, ZoneModel, Zonengrenzen
+session    : Metadaten, Körperhaltung (posture), HRmax, Ruhepuls, ZoneModel, Zonengrenzen
 summary    : avg_bpm, max_bpm, min_bpm, time_in_zone
 samples[]  : timestamp, elapsed, bpm, rr_ms, zone
 ```

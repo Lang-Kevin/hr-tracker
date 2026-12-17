@@ -24,7 +24,7 @@ object HeartRateParser {
         if (flags and 0x10 != 0) {
             while (offset + 1 < data.size) {
                 val raw = (data[offset].toInt() and 0xFF) or ((data[offset + 1].toInt() and 0xFF) shl 8)
-                rr += raw * 1000 / 1024  // 1/1024 s → ms
+                rr += (raw * 1000 + 512) / 1024  // 1/1024 s → ms, gerundet statt abgeschnitten
                 offset += 2
             }
         }
