@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 30
     steps:
       # Gleiches Layout wie android.yml: includeBuild zeigt auf ../../shared-app-lib.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: ws/hr-tracker
 
@@ -37,18 +37,18 @@ jobs:
           else
             echo "ref=$(tr -d '[:space:]' < code/shared-app-lib.ref)" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: Lang-Kevin/shared-app-lib
           ref: ${{ steps.lib.outputs.ref }}
           path: ws/shared-app-lib
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
 
       # Löst den vollständigen Abhängigkeitsbaum (inkl. transitiver Libs und Build-Plugins) auf
       # und schreibt ihn als Lockfiles. Die Lockfiles sind nicht eingecheckt, sie dienen nur dem Scan.
@@ -69,7 +69,7 @@ jobs:
       # ([[IgnoredVulns]] id = "GHSA-…", reason = "…").
       # --no-ignore: die Lockfiles stehen in .gitignore, osv-scanner würde sie sonst überspringen.
       - name: OSV-Scan
-        uses: google/osv-scanner-action/osv-scanner-action@v2.6.0
+        uses: google/osv-scanner-action/osv-scanner-action@v2.8.0
         with:
           scan-args: |-
             --recursive
@@ -78,7 +78,7 @@ jobs:
 
       - name: Lockfiles hochladen
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gradle-lockfiles
           path: ws/hr-tracker/code/**/*gradle.lockfile

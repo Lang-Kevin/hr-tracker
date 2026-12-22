@@ -6,7 +6,18 @@ import org.junit.Test
 class WidgetVariantTest {
 
     private fun text(variant: WidgetVariant, bpm: Int?, zone: Int?, elapsed: String) =
-        widgetNotificationText(variant, bpm, zone, elapsed, bpmFormat = "%1\$s BPM", zoneFormat = "Zone %1\$d")
+        widgetNotificationText(
+            variant, bpm, zone, elapsed,
+            bpmFormat = "%1\$s BPM", zoneFormat = "Zone %1\$d", belowZoneText = "< Z1"
+        )
+
+    @Test
+    fun `standard zeigt unter-zone-1-text`() {
+        assertEquals(
+            "82 BPM  •  < Z1  •  00:01:00",
+            text(WidgetVariant.STANDARD, 82, 0, "00:01:00")
+        )
+    }
 
     @Test
     fun `minimal zeigt nur bpm`() {

@@ -33,14 +33,27 @@ data class Session(
     val rpe: Int? = null,
     /** Anteil geflaggter Schläge in %, DB v7, aus SessionMetrics. */
     val rmssdArtefactPct: Double? = null,
-    /** Anzahl gültiger Schläge der RMSSD-Auswertung, DB v7, aus SessionMetrics. */
+    /** Anzahl gültiger Schläge der RMSSD-Auswertung, DB v7, aus SessionMetrics; 0 mit rmssd == null = synthetische RR (siehe rrSynthetic). */
     val rmssdValidBeats: Int? = null,
     /** Körperhaltung (HrvPosture.name), DB v7, nur HRV-Messungen. */
-    val posture: String? = null
+    val posture: String? = null,
+    /** Sekunden je Zone als CSV "s1,…,sN", DB v8, Cache aus SessionMetrics. */
+    val zoneSeconds: String? = null,
+    /** BLE-Name des Sensors bei Session-Start, DB v9; null = unbekannt/Altdaten. */
+    val deviceName: String? = null,
+    /** MAC-Adresse des Sensors bei Session-Start, DB v9; null = unbekannt/Altdaten. */
+    val deviceAddress: String? = null
 ) : SoftDeletable
 
 /** Ruhe-HRV-Messung statt Training — zählt nicht in Trainings-Statistiken und Last. */
 val Session.isHrvMeasurement: Boolean get() = label == Readiness.HRV_LABEL
+
+/** Sensor sendet nur aus dem Puls abgeleitete RR (z. B. optischer Sensor) → kein RMSSD. Cache-Marker aus SessionMetrics.compute (VERSION ≥ 7). */
+val Session.rrSynthetic: Boolean get() = rmssd == null && rmssdValidBeats == 0
+
+/** HRV-Messungen seit [sinceMs] ohne RMSSD wegen synthetischer RR (Hinweis im Form-Tab). */
+fun List<Session>.syntheticRrHrvCount(sinceMs: Long): Int =
+    count { it.isHrvMeasurement && it.rrSynthetic && it.deletedAt == null && it.startedAt >= sinceMs }
 
 /** HRV-Sessions mit berechneter RMSSD als Messpunkte; Ø-Puls der Messung = Ruhepuls. */
 fun List<Session>.toHrvMeasurements(zone: ZoneId = ZoneId.systemDefault()): List<HrvMeasurement> =

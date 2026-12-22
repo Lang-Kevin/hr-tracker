@@ -99,10 +99,20 @@ object HrZoneCalculator {
                 if (restingHr != null) ZoneModel.KARVONEN else ZoneModel.HR_MAX
             )
 
+    /** Zone number for BPM below the lower bound of zone 1 (does not count as zone 1). */
+    const val BELOW_ZONE_1 = 0
+
     fun zoneFor(bpm: Int, zones: List<ZoneBounds>): Int {
+        if (zones.isNotEmpty() && bpm < zones.first().lo) return BELOW_ZONE_1
         for (z in zones) { if (bpm <= z.hi) return z.zone }
         return 5
     }
+
+    /** Zone with the most time among 1..N (never BELOW_ZONE_1). Only below-zone-1 time → 1, no time at all → 3 (previous default). */
+    fun dominantZone(timeInZone: Map<Int, Long>): Int =
+        // Zones with 0 s (key present, sub-second time floored) must not win over "only below".
+        timeInZone.filter { it.key != BELOW_ZONE_1 && it.value > 0L }.maxByOrNull { it.value }?.key
+            ?: if ((timeInZone[BELOW_ZONE_1] ?: 0L) > 0L) 1 else 3
 
     /**
      * Erkennt Verbindungs-Lücken (BLE-Dropout) als Timestamp-Bereiche.
@@ -126,9 +136,10 @@ object HrZoneCalculator {
     /**
      * Aggregates time spent in each zone from a list of HR samples.
      * Calculates duration between consecutive samples and assigns to the zone of the first sample.
-     * Duration for the last sample is 1 second.
+     * Only valid intervals (Δt ≤ MAX_SAMPLE_GAP_MS) count, no last-sample credit; total ≈ SampleIntervals.activeMs (per-zone floor → up to 1 s below per zone).
      * Accumulates milliseconds per zone and divides by 1000 only once at the end,
      * to avoid systematic loss of sub-second remainders on BLE jitter.
+     * BPM below zone 1 → key [BELOW_ZONE_1].
      *
      * @param samples List of HR samples, must be sorted by timestamp
      * @param zones Zone bounds (typically from calculateZones)
@@ -145,8 +156,20 @@ object HrZoneCalculator {
             val zone = zoneFor(sorted[i].bpm, zones)
             msPerZone[zone] = (msPerZone[zone] ?: 0L) + gapMs
         }
-        val lastZone = zoneFor(sorted.last().bpm, zones)
-        msPerZone[lastZone] = (msPerZone[lastZone] ?: 0L) + 1000L
         return msPerZone.mapValues { it.value / 1000L }
+    }
+
+    /**
+     * Erkennt das Zonenmodell einer Session aus ihren aufgelösten Zonen (ohne Migration).
+     * Vergleicht die Grenzen mit beiden Modellen; keines passt → "custom".
+     */
+    fun detectZoneModel(zones: List<ZoneBounds>, maxHr: Int, restingHr: Int?): String {
+        fun bounds(list: List<ZoneBounds>) = list.map { it.lo to it.hi }
+        val actual = bounds(zones)
+        return when {
+            restingHr != null && actual == bounds(calculateZones(maxHr, restingHr, ZoneModel.KARVONEN)) -> "karvonen"
+            actual == bounds(calculateZones(maxHr, restingHr, ZoneModel.HR_MAX)) -> "percent_hrmax"
+            else -> "custom"
+        }
     }
 }

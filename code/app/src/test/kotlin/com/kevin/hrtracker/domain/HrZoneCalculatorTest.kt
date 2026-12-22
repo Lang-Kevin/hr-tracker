@@ -15,7 +15,8 @@ class HrZoneCalculatorTest {
     }
 
     @Test
-    fun aggregateTimeInZone_singleSample_returns1Second() {
+    fun aggregateTimeInZone_singleSample_returns0Seconds() {
+        // Ein Sample hat kein Intervall → keine Zeit (Summe == activeMs).
         val zones = HrZoneCalculator.calculateZones(200, 60)
         val sample = HrSample(
             sessionId = 1,
@@ -23,7 +24,7 @@ class HrZoneCalculatorTest {
             bpm = 120  // Zone 2 or 3 depending on age
         )
         val result = HrZoneCalculator.aggregateTimeInZone(listOf(sample), zones)
-        assertEquals(1L, result.values.sum())
+        assertEquals(0L, result.values.sum())
     }
 
     @Test
@@ -41,9 +42,8 @@ class HrZoneCalculatorTest {
         )
         val result = HrZoneCalculator.aggregateTimeInZone(listOf(sample1, sample2), zones)
         // sample1 → sample2: 4 seconds
-        // sample2 alone: 1 second
-        // Total for zone: 5 seconds
-        assertEquals(5L, result.values.sum())
+        // Total for zone: 4 seconds
+        assertEquals(4L, result.values.sum())
     }
 
     @Test
@@ -66,10 +66,9 @@ class HrZoneCalculatorTest {
         // sample[0] → sample[1]: 3 seconds in low zone
         // sample[1] → sample[2]: 4 seconds in low zone (sample[1] is zone of first sample)
         // sample[2] → sample[3]: 3 seconds in high zone
-        // sample[3] alone: 1 second in high zone
         // Total in low zones (1,2): 7 seconds
-        // Total in high zones (4,5): 4 seconds
-        assertEquals(11L, result.values.sum())
+        // Total in high zones (4,5): 3 seconds
+        assertEquals(10L, result.values.sum())
     }
 
     @Test
@@ -92,9 +91,8 @@ class HrZoneCalculatorTest {
         // sample[0] → sample[1]: 2 seconds
         // sample[1] → sample[2]: 2 seconds
         // sample[2] → sample[3]: 5 seconds
-        // sample[3] alone: 1 second
-        // Total: 10 seconds
-        assertEquals(10L, result.values.sum())
+        // Total: 9 seconds
+        assertEquals(9L, result.values.sum())
 
         // Verify that time is distributed across zones (not all in one zone)
         assertTrue(result.size > 0)
@@ -114,11 +112,11 @@ class HrZoneCalculatorTest {
             HrSample(sessionId = 1, timestampMs = base + 68000,  bpm = 100)
         )
         val result = HrZoneCalculator.aggregateTimeInZone(samples, zones)
-        // Counted: 1s + 1s (normal) + (gap skipped) + 1s + 1s last = 4s total
-        assertEquals(4L, result.values.sum())
+        // Counted: 1s + 1s (normal) + (gap skipped) + 1s (67→68) = 3s total
+        assertEquals(3L, result.values.sum())
         // All bpm=100 land in zone 1 (Karvonen, maxHr=200, resting=60 → Z1 hi=144).
         // A broken zoneFor that maps everything to zone 0 would fail this assert.
-        assertEquals(4L, result[1])
+        assertEquals(3L, result[1])
     }
 
     @Test
@@ -132,8 +130,8 @@ class HrZoneCalculatorTest {
             HrSample(sessionId = 1, timestampMs = 3000L, bpm = 100)
         )
         val result = HrZoneCalculator.aggregateTimeInZone(samples, zones)
-        // 1s + 1s + 1s (intervals) + 1s (last) = 4s
-        assertEquals(4L, result.values.sum())
+        // 1s + 1s + 1s (intervals) = 3s
+        assertEquals(3L, result.values.sum())
     }
 
     @Test
@@ -201,7 +199,7 @@ class HrZoneCalculatorTest {
 
         val result = HrZoneCalculator.aggregateTimeInZone(samples, zones)
         val totalS = result.values.sum()
-        val expectedS = samples.last().timestampMs / 1000L + 1L
+        val expectedS = samples.last().timestampMs / 1000L
 
         // Old (buggy) per-interval integer division would yield roughly half of expectedS.
         val diffRatio = kotlin.math.abs(totalS - expectedS).toDouble() / expectedS
@@ -223,8 +221,8 @@ class HrZoneCalculatorTest {
             HrSample(sessionId = 1, timestampMs = base + 11000, bpm = 100)
         )
         val result = HrZoneCalculator.aggregateTimeInZone(samples, zones)
-        // 1s (0->1) + gap skipped + 1s (10s->11s) + 1s (last) = 3s
-        assertEquals(3L, result.values.sum())
+        // 1s (0->1) + gap skipped + 1s (10s->11s) = 2s
+        assertEquals(2L, result.values.sum())
     }
 
     @Test
@@ -255,9 +253,56 @@ class HrZoneCalculatorTest {
         assertEquals(4L, result[lowZone])
         // mid: 4000->7000 (3s) + 7000->9000 (2s) = 5s
         assertEquals(5L, result[midZone])
-        // high: 9000->11000 (2s) + last sample (1s) = 3s
-        assertEquals(3L, result[highZone])
-        assertEquals(12L, result.values.sum())
+        // high: 9000->11000 (2s) = 2s
+        assertEquals(2L, result[highZone])
+        assertEquals(11L, result.values.sum())
+    }
+
+    @Test
+    fun zoneFor_belowZone1LowerBound_returnsBelowZone1() {
+        val zones = HrZoneCalculator.calculateZones(200, null)  // Z1 = 100..120
+        assertEquals(0, HrZoneCalculator.zoneFor(99, zones))
+        assertEquals(1, HrZoneCalculator.zoneFor(100, zones))
+        assertEquals(1, HrZoneCalculator.zoneFor(120, zones))
+        assertEquals(2, HrZoneCalculator.zoneFor(121, zones))
+        assertEquals(5, HrZoneCalculator.zoneFor(230, zones))
+    }
+
+    @Test
+    fun zoneFor_emptyZones_returns5() {
+        assertEquals(5, HrZoneCalculator.zoneFor(50, emptyList()))
+    }
+
+    @Test
+    fun aggregateTimeInZone_belowZone1_countedSeparately() {
+        val zones = HrZoneCalculator.calculateZones(200, null)
+        val samples = (0..5).map { t ->
+            HrSample(sessionId = 1, timestampMs = t * 1_000L, bpm = if (t < 3) 80 else 110)
+        }
+        val result = HrZoneCalculator.aggregateTimeInZone(samples, zones)
+        assertEquals(3L, result[HrZoneCalculator.BELOW_ZONE_1])
+        assertEquals(2L, result[1])
+    }
+
+    @Test
+    fun dominantZone_ignoresBelowZone1() {
+        assertEquals(2, HrZoneCalculator.dominantZone(mapOf(0 to 100L, 2 to 10L)))
+    }
+
+    @Test
+    fun dominantZone_onlyBelow_returns1() {
+        assertEquals(1, HrZoneCalculator.dominantZone(mapOf(0 to 50L)))
+    }
+
+    @Test
+    fun dominantZone_zeroSecondZoneDoesNotBeatBelow() {
+        // aggregateTimeInZone keeps zones whose sub-second time floors to 0 s
+        assertEquals(1, HrZoneCalculator.dominantZone(mapOf(0 to 600L, 3 to 0L)))
+    }
+
+    @Test
+    fun dominantZone_empty_returns3() {
+        assertEquals(3, HrZoneCalculator.dominantZone(emptyMap()))
     }
 
     // --- ZoneModel ---
@@ -290,6 +335,37 @@ class HrZoneCalculatorTest {
         val default = HrZoneCalculator.calculateZones(187, 60)
         val hrMax = HrZoneCalculator.calculateZones(187, 60, ZoneModel.HR_MAX)
         assertEquals(hrMax, default)
+    }
+
+    // --- detectZoneModel ---
+
+    @Test
+    fun detectZoneModel_karvonenZones_returnsKarvonen() {
+        val zones = HrZoneCalculator.calculateZones(187, 50, ZoneModel.KARVONEN)
+        assertEquals("karvonen", HrZoneCalculator.detectZoneModel(zones, 187, 50))
+    }
+
+    @Test
+    fun detectZoneModel_hrMaxZonesWithRestingHr_returnsPercentHrMax() {
+        // Realfall: %HRmax-Session mit gesetztem Ruhepuls → Grenzen 93/112/130/149/168/187
+        val zones = HrZoneCalculator.calculateZones(187, 50, ZoneModel.HR_MAX)
+        assertEquals(93, zones.first().lo)
+        assertEquals("percent_hrmax", HrZoneCalculator.detectZoneModel(zones, 187, 50))
+    }
+
+    @Test
+    fun detectZoneModel_customZones_returnsCustom() {
+        val zones = listOf(
+            ZoneBounds(1, 90, 110), ZoneBounds(2, 110, 125), ZoneBounds(3, 125, 140),
+            ZoneBounds(4, 140, 160), ZoneBounds(5, 160, 187)
+        )
+        assertEquals("custom", HrZoneCalculator.detectZoneModel(zones, 187, 50))
+    }
+
+    @Test
+    fun detectZoneModel_nullRestingHr_returnsPercentHrMax() {
+        val zones = HrZoneCalculator.calculateZones(187, null, ZoneModel.HR_MAX)
+        assertEquals("percent_hrmax", HrZoneCalculator.detectZoneModel(zones, 187, null))
     }
 
     // --- resolveZones ---

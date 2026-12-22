@@ -4,7 +4,8 @@
     <string name="live_title_default">LIVE WORKOUT</string>
     <string name="live_bpm_label">BPM</string>
     <string name="live_heartbeat_cd">Heartbeat</string>
-    <string name="live_chip_live">LIVE</string>
+    <string name="live_tag_live">Live</string>
+    <string name="live_window">Window %1$s</string>
     <string name="live_scale_dynamic_cd">Dynamic scaling</string>
     <string name="live_scale_static_cd">Static scaling</string>
     <string name="live_stat_avg_bpm">AVG BPM</string>
@@ -40,6 +41,8 @@
     <!-- Picture-in-picture -->
     <string name="pip_zone_value">Zone %1$d</string>
     <string name="pip_zone_none">Zone --</string>
+    <string name="pip_zone_below">Below Z1</string>
+    <string name="pip_zone_below_short">&lt;1</string>
     <string name="pip_paused">PAUSED</string>
     <string name="pip_zone_caption">ZONE</string>
     <string name="pip_bpm_label">BPM</string>

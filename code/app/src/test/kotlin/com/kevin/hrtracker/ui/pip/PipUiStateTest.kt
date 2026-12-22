@@ -32,6 +32,12 @@ class PipUiStateTest {
     }
 
     @Test
+    fun `bpm unter zone 1 ergibt BELOW_ZONE_1`() {
+        val state = buildPipUiState(90, zones, 1_000_000L, 1_000_000L, false)
+        assertEquals(0, state.zone)
+    }
+
+    @Test
     fun `ohne bpm keine zone`() {
         val state = buildPipUiState(null, zones, 1_000_000L, 1_000_000L, false)
         assertNull(state.bpm)
