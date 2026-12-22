@@ -37,7 +37,7 @@ class SessionExporter @Inject constructor(
 
     private fun buildJson(session: Session, samples: List<HrSample>): String {
         val zones = HrZoneCalculator.resolveZones(session.zoneSnapshotJson, session.maxHrUsed, session.restingHr)
-        val zoneModel = if (session.restingHr != null) "karvonen" else "percent_hrmax"
+        val zoneModel = HrZoneCalculator.detectZoneModel(zones, session.maxHrUsed, session.restingHr)
         val durationS = session.endedAt?.let { (it - session.startedAt) / 1000 } ?: 0L
         val bpms = samples.map { it.bpm }
         val timeInZone: Map<Int, Long> = HrZoneCalculator.aggregateTimeInZone(samples, zones)
@@ -51,6 +51,7 @@ class SessionExporter @Inject constructor(
                 put("duration_s", durationS)
                 put("active_s", SampleIntervals.activeMs(samples) / 1000)
                 put("rpe", session.rpe?.let { JsonPrimitive(it) } ?: JsonNull)
+                put("posture", session.posture?.let { JsonPrimitive(it) } ?: JsonNull)
                 put("max_hr_used", session.maxHrUsed)
                 put("resting_hr", session.restingHr?.let { JsonPrimitive(it) } ?: JsonNull)
                 put("zone_model", zoneModel)
@@ -65,6 +66,7 @@ class SessionExporter @Inject constructor(
                 put("max_bpm", bpms.maxOrNull() ?: 0)
                 put("min_bpm", bpms.minOrNull() ?: 0)
                 putJsonObject("time_in_zone_s") {
+                    put("below_z1", timeInZone[HrZoneCalculator.BELOW_ZONE_1] ?: 0L)
                     for (z in 1..5) put("z$z", timeInZone[z] ?: 0L)
                 }
             }

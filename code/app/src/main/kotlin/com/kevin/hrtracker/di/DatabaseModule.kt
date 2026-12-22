@@ -66,13 +66,37 @@ object DatabaseModule {
         }
     }
 
+    private val MIGRATION_7_8 = object : Migration(7, 8) {
+        override fun migrate(database: SupportSQLiteDatabase) {
+            database.execSQL("ALTER TABLE Session ADD COLUMN zoneSeconds TEXT")
+        }
+    }
+
+    private val MIGRATION_8_9 = object : Migration(8, 9) {
+        override fun migrate(database: SupportSQLiteDatabase) {
+            database.execSQL("ALTER TABLE Session ADD COLUMN deviceName TEXT")
+            database.execSQL("ALTER TABLE Session ADD COLUMN deviceAddress TEXT")
+            database.execSQL("CREATE TABLE IF NOT EXISTS `ConnectionEvent` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `sessionId` INTEGER NOT NULL, `timestampMs` INTEGER NOT NULL, `type` TEXT NOT NULL, `gattStatus` INTEGER, FOREIGN KEY(`sessionId`) REFERENCES `Session`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_ConnectionEvent_sessionId` ON `ConnectionEvent` (`sessionId`)")
+        }
+    }
+
+    private val MIGRATION_9_10 = object : Migration(9, 10) {
+        override fun migrate(database: SupportSQLiteDatabase) {
+            // (sessionId, timestampMs) replaces the single-column index: serves WHERE sessionId (incl. FK CASCADE)
+            // and ORDER BY timestampMs without a temp sort. The old index must go, Room validates the index set.
+            database.execSQL("DROP INDEX IF EXISTS `index_HrSample_sessionId`")
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_HrSample_sessionId_timestampMs` ON `HrSample` (`sessionId`, `timestampMs`)")
+        }
+    }
+
     private val predefinedLabels = listOf("Allg. Training", "Beachvolleyball", "Trainingsbike", "Volleyball")
 
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): HrDatabase =
         Room.databaseBuilder(context, HrDatabase::class.java, "hr_tracker.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
             .addCallback(object : androidx.room.RoomDatabase.Callback() {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     predefinedLabels.forEach { name ->

@@ -16,7 +16,7 @@ jobs:
     steps:
       # includeBuild zeigt (relativ zu code/) auf ../../shared-app-lib (sharedLibPath-Default):
       #   ws/hr-tracker/code  ->  ws/shared-app-lib
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: ws/hr-tracker
 
@@ -33,21 +33,25 @@ jobs:
           else
             echo "ref=$(tr -d '[:space:]' < code/shared-app-lib.ref)" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: Lang-Kevin/shared-app-lib
           ref: ${{ steps.lib.outputs.ref }}
           path: ws/shared-app-lib
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
 
       - name: Hartkodierte UI-Texte
         run: python3 ws/shared-app-lib/tools/check_hardcoded_strings.py ws/hr-tracker/code/app/src/main/kotlin
+
+      - name: Design tokens (strict)
+        working-directory: ws/hr-tracker/code
+        run: python3 ../../shared-app-lib/tools/check_design_tokens.py app/src/main
 
       # Runner bringt ein Android-SDK (ANDROID_HOME) mit akzeptierten Lizenzen mit;
       # fehlende Plattformen (compileSdk 37) laedt AGP selbst nach.
@@ -64,7 +68,7 @@ jobs:
 
       - name: Test-Reports hochladen
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-reports
           path: ws/hr-tracker/code/app/build/reports/
